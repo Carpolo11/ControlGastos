@@ -180,6 +180,7 @@ const pageTitle = computed(() => {
     "/dashboard": "Panel principal",
     "/inventario": "Inventario de activos",
     "/riesgos": "Gestión de riesgos",
+    "/recomendaciones": "Recomendaciones IA",
     "/controles": "Controles de seguridad",
     "/informes": "Reportes de seguridad",
     "/mis-datos": "Mis datos y privacidad"

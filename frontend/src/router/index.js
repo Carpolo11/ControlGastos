@@ -58,6 +58,16 @@ const routes = [
         component: InventarioActivos
       },
       {
+        path: 'riesgos',
+        name: 'Riesgos',
+        component: () => import('../views/RiesgosView.vue')
+      },
+      {
+        path: 'recomendaciones',
+        name: 'Recomendaciones',
+        component: () => import('../views/RecomendacionesView.vue')
+      },
+      {
         path: '/activos',
         name: 'Activos',
         component: () => import('../views/ActivosView.vue')

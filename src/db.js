@@ -4,7 +4,7 @@ const pool = new Pool({
   host: 'localhost',
   database: 'grcIA',
   password: '123456',
-  port: 5432, 
+  port: 5432,
 });
 
 

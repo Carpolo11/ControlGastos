@@ -191,17 +191,13 @@
         </div>
       </section>
 
-      <!-- PRÓXIMAMENTE -->
+      <!-- GESTIÓN DE RIESGOS -->
       <section class="card pendiente">
-        <h2>Próximamente en este panel</h2>
+        <h2>Gestión de riesgos</h2>
         <p class="card-desc">
-          Se activarán cuando estén los módulos de riesgos y tratamiento (RF09 a RF13).
+          Consulta el registro, asigna responsables y haz seguimiento a los tratamientos definidos.
         </p>
-        <ul>
-          <li>Riesgos por nivel y matriz de riesgos (probabilidad × impacto)</li>
-          <li>Recomendaciones de tratamiento pendientes</li>
-          <li>Avance de los planes de tratamiento</li>
-        </ul>
+        <router-link to="/riesgos" class="btn-ficha">Abrir gestión de riesgos</router-link>
       </section>
 
       <p class="actualizado">Actualizado: {{ horaActualizacion }}</p>
