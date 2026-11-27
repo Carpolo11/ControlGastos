@@ -47,6 +47,13 @@
           </span>
         </router-link>
 
+        <router-link to="/analisis-clara" class="nav-item">
+          <span class="nav-icon">✦</span>
+          <span v-if="!sidebarCollapsed" class="nav-text">
+            Análisis IA
+          </span>
+        </router-link>
+
         <router-link to="/riesgos" class="nav-item">
           <span class="nav-icon">⚠</span>
           <span v-if="!sidebarCollapsed" class="nav-text">

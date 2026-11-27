@@ -7,25 +7,68 @@ const ActivoController = require('../controllers/ActivController');
 const verificarToken = require('../middlewares/authMiddleware');
 
 
-// RF05: clasificar un activo con IA a partir de su descripción
-router.post('/clasificar', verificarToken, ActivoController.clasificarActivo);
+router.post(
+  '/clasificar',
+  verificarToken,
+  ActivoController.clasificarActivo
+);
 
-// Registrar un activo
-router.post('/', verificarToken, ActivoController.registrarActivo);
+// ============================================
+// EVALUACIONES DE RIESGO
+// IMPORTANTE: ESTA RUTA DEBE IR ANTES DE /:id
+// ============================================
+router.get(
+  '/evaluaciones-riesgos',
+  verificarToken,
+  ActivoController.listarEvaluacionesRiesgo
+);
 
-// Obtener todos los activos del usuario autenticado
-router.get('/', verificarToken, ActivoController.obtenerActivos);
+// ============================================
+// REGISTRAR Y CONSULTAR ACTIVOS
+// ============================================
+router.post(
+  '/',
+  verificarToken,
+  ActivoController.registrarActivo
+);
 
+router.get(
+  '/',
+  verificarToken,
+  ActivoController.obtenerActivos
+);
 
-// RF06: ficha de conocimiento del activo
-router.get('/:id/ficha', verificarToken, ActivoController.obtenerFichaActivo);
+// ============================================
+// OPERACIONES POR ID
+// ============================================
+router.get(
+  '/:id/ficha',
+  verificarToken,
+  ActivoController.obtenerFichaActivo
+);
 
-// Obtener un activo por ID
-router.get('/:id', verificarToken, ActivoController.obtenerActivoPorId);
+router.post(
+  '/:id/evaluar-riesgo',
+  verificarToken,
+  ActivoController.evaluarRiesgoActivo
+);
 
-router.put('/:id', verificarToken, ActivoController.actualizarActivo);
+router.get(
+  '/:id',
+  verificarToken,
+  ActivoController.obtenerActivoPorId
+);
 
+router.put(
+  '/:id',
+  verificarToken,
+  ActivoController.actualizarActivo
+);
 
-router.delete('/:id', verificarToken, ActivoController.eliminarActivo);
+router.delete(
+  '/:id',
+  verificarToken,
+  ActivoController.eliminarActivo
+);
 
 module.exports = router;

@@ -62,7 +62,7 @@ async function loginUsuario(req, res) {
 
     // ✅ Generar el token
     const secretKey = process.env.JWT_SECRET || "clave_por_defecto";
-    const token = jwt.sign(payload, secretKey, { expiresIn: "1h" });
+    const token = jwt.sign(payload, secretKey, { expiresIn: "7d" });
 
     console.log("✅ Token generado:", token); // <-- Para verificar que sí se genera
 

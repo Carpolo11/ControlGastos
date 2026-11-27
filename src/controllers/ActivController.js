@@ -1,17 +1,23 @@
-// controllers/ActivoController.js
 
 const ActivoModel = require('../models/ActivoModel');
 
-const { clasificarActivo: clasificarConIA, generarFicha, ServicioIANoDisponible } = require('../services/iaService');
+const {
+  clasificarActivo: clasificarConIA,
+  generarFicha,
+  ServicioIANoDisponible
+} = require('../services/iaService');
+
+const {
+  evaluarRiesgo
+} = require('../services/riesgoService');
 
 
 // ============================================
-// RF05: RESULTADO DE LA IA CONFIRMADO POR EL USUARIO
+// PREPARAR CLASIFICACIÓN CON IA
 // ============================================
-// Guarda lo que propuso la IA y lo que el usuario dejó finalmente,
-// para saber si la clasificación fue corregida (RNF06, RF18).
 
 function prepararClasificacionIA(ia, tipoConfirmado) {
+
   if (!ia || typeof ia !== 'object' || !ia.categoria) {
     return null;
   }
@@ -23,13 +29,17 @@ function prepararClasificacionIA(ia, tipoConfirmado) {
     categoria_confirmada: tipoConfirmado,
     corregida_por_usuario: ia.categoria !== tipoConfirmado,
     confianza: Number(ia.confianza) || null,
+
     atributos: {
       fabricante: atributos.fabricante || null,
       producto: atributos.producto || null,
       version: atributos.version || null,
       expuesto_internet: atributos.expuesto_internet || null,
-      tipos_datos: Array.isArray(atributos.tipos_datos) ? atributos.tipos_datos : []
+      tipos_datos: Array.isArray(atributos.tipos_datos)
+        ? atributos.tipos_datos
+        : []
     },
+
     descripcion: ia.descripcion || null,
     modelo: ia.modelo?.version || null,
     fecha: new Date().toISOString()
@@ -38,7 +48,7 @@ function prepararClasificacionIA(ia, tipoConfirmado) {
 
 
 // ============================================
-// PREPARAR INFORMACIÓN DEL ACTIVO
+// PREPARAR Y VALIDAR ACTIVO
 // ============================================
 
 function prepararActivo(body) {
@@ -62,12 +72,10 @@ function prepararActivo(body) {
     recuperacion
   } = body;
 
-  // VALIDAR CAMPOS BÁSICOS
   if (!nombre_activo || !tipo_activo || !uso || !area) {
     throw new Error('Debes completar los datos básicos del activo.');
   }
 
-  // VALIDAR CONFIDENCIALIDAD
   if (
     !clasificacion ||
     !acceso ||
@@ -77,7 +85,6 @@ function prepararActivo(body) {
     throw new Error('Debes completar las preguntas de confidencialidad.');
   }
 
-  // VALIDAR INTEGRIDAD
   if (
     !quien_modifica ||
     !registro_cambios ||
@@ -87,7 +94,6 @@ function prepararActivo(body) {
     throw new Error('Debes completar las preguntas de integridad.');
   }
 
-  // VALIDAR DISPONIBILIDAD
   if (
     !dependencia ||
     !impacto_disponibilidad ||
@@ -101,12 +107,17 @@ function prepararActivo(body) {
 
     nombre_activo,
     tipo_activo,
-    clasificacion_ia: prepararClasificacionIA(body.clasificacion_ia, tipo_activo),
+
+    clasificacion_ia: prepararClasificacionIA(
+      body.clasificacion_ia,
+      tipo_activo
+    ),
+
     uso,
     area,
 
-    responsable: body.responsable || '',
-    propietario: body.propietario || '',
+    responsable: body.responsable || null,
+    propietario: body.propietario || null,
 
     datos: Array.isArray(body.datos) ? body.datos : [],
 
@@ -116,14 +127,14 @@ function prepararActivo(body) {
     impacto_confidencialidad,
 
     proteccion_confidencialidad:
-      body.proteccion_confidencialidad || '',
+      body.proteccion_confidencialidad || null,
 
     quien_modifica,
     registro_cambios,
     validacion_datos,
 
     proteccion_integridad:
-      body.proteccion_integridad || '',
+      body.proteccion_integridad || null,
 
     impacto_integridad,
 
@@ -133,18 +144,18 @@ function prepararActivo(body) {
     recuperacion,
 
     tiempo_recuperacion:
-      body.tiempo_recuperacion || '',
+      body.tiempo_recuperacion || null,
 
     ubicacion_datos:
-      body.ubicacion_datos || '',
+      body.ubicacion_datos || null,
 
     amenazas: Array.isArray(body.amenazas)
       ? body.amenazas
       : [],
 
-    vulnerabilidades: body.vulnerabilidades || '',
-    incidentes: body.incidentes || '',
-    observaciones: body.observaciones || '',
+    vulnerabilidades: body.vulnerabilidades || null,
+    incidentes: body.incidentes || null,
+    observaciones: body.observaciones || null,
 
     impacto: {
       confidencialidad: impacto_confidencialidad,
@@ -164,7 +175,7 @@ function prepararActivo(body) {
 
 
 // ============================================
-// REGISTRAR ACTIVO
+// REGISTRAR ACTIVO Y EVALUAR RIESGOS CON IA
 // ============================================
 
 async function registrarActivo(req, res) {
@@ -178,16 +189,61 @@ async function registrarActivo(req, res) {
       usuario_id: req.usuario.id
     });
 
-    console.log('Activo registrado:', nuevoActivo);
+    console.log('ACTIVO REGISTRADO:', nuevoActivo.id);
+
+    let evaluacionRiesgo = null;
+    let estadoEvaluacion = 'pendiente';
+
+    try {
+
+      console.log('CLARA IA: iniciando evaluación de riesgos...');
+
+      const resultadoIA = await evaluarRiesgo(nuevoActivo);
+
+      if (!resultadoIA || !resultadoIA.analisis) {
+        throw new Error('CLARA IA no devolvió un análisis válido.');
+      }
+
+      evaluacionRiesgo =
+        await ActivoModel.guardarEvaluacionRiesgo({
+
+          activo_id: nuevoActivo.id,
+          analisis: resultadoIA.analisis,
+          modelo: resultadoIA.modelo,
+          metodologia: resultadoIA.metodologia || 'ISO 27005'
+
+        });
+
+      estadoEvaluacion = 'completado';
+
+      console.log('CLARA IA: evaluación guardada correctamente.');
+
+    } catch (errorIA) {
+
+      console.error(
+        'ERROR EN LA EVALUACIÓN DE CLARA IA:',
+        errorIA.message
+      );
+
+      estadoEvaluacion = 'pendiente';
+
+    }
 
     return res.status(201).json({
+
       mensaje: 'Activo registrado correctamente.',
-      activo: nuevoActivo
+      activo: nuevoActivo,
+      estado_evaluacion: estadoEvaluacion,
+
+      evaluacion_riesgo: evaluacionRiesgo
+        ? evaluacionRiesgo.analisis
+        : null
+
     });
 
   } catch (error) {
 
-    console.error('Error al registrar activo:', error);
+    console.error('ERROR AL REGISTRAR ACTIVO:', error);
 
     const esValidacion = [
       'Debes completar los datos básicos del activo.',
@@ -197,10 +253,13 @@ async function registrarActivo(req, res) {
     ].includes(error.message);
 
     return res.status(esValidacion ? 400 : 500).json({
+
       error: esValidacion
         ? error.message
         : 'Error interno al registrar el activo.',
+
       detalle: error.message
+
     });
 
   }
@@ -209,7 +268,7 @@ async function registrarActivo(req, res) {
 
 
 // ============================================
-// OBTENER TODOS LOS ACTIVOS
+// OBTENER ACTIVOS DEL USUARIO
 // ============================================
 
 async function obtenerActivos(req, res) {
@@ -221,14 +280,16 @@ async function obtenerActivos(req, res) {
     );
 
     return res.status(200).json({
+
       mensaje: 'Activos consultados correctamente.',
       total: activos.length,
       activos
+
     });
 
   } catch (error) {
 
-    console.error('Error al consultar activos:', error);
+    console.error('ERROR AL CONSULTAR ACTIVOS:', error);
 
     return res.status(500).json({
       error: 'Error al obtener los activos.'
@@ -250,11 +311,9 @@ async function obtenerActivoPorId(req, res) {
     const { id } = req.params;
 
     if (!/^\d+$/.test(id)) {
-
       return res.status(400).json({
         error: 'El identificador del activo no es válido.'
       });
-
     }
 
     const activo = await ActivoModel.obtenerActivoPorId(
@@ -263,21 +322,21 @@ async function obtenerActivoPorId(req, res) {
     );
 
     if (!activo) {
-
       return res.status(404).json({
         error: 'No se encontró el activo solicitado.'
       });
-
     }
 
     return res.status(200).json({
+
       mensaje: 'Activo encontrado correctamente.',
       activo
+
     });
 
   } catch (error) {
 
-    console.error('Error al consultar el activo:', error);
+    console.error('ERROR AL CONSULTAR ACTIVO:', error);
 
     return res.status(500).json({
       error: 'Error al obtener el activo.'
@@ -299,31 +358,24 @@ async function actualizarActivo(req, res) {
     const { id } = req.params;
 
     if (!/^\d+$/.test(id)) {
-
       return res.status(400).json({
         error: 'El identificador del activo no es válido.'
       });
-
     }
 
-    // Verificar que el activo pertenezca al usuario
     const activoExistente = await ActivoModel.obtenerActivoPorId(
       id,
       req.usuario.id
     );
 
     if (!activoExistente) {
-
       return res.status(404).json({
         error: 'No se encontró el activo o no tienes permiso para modificarlo.'
       });
-
     }
 
-    // Preparar y validar los nuevos datos
     const datosActualizados = prepararActivo(req.body);
 
-    // Actualizar en la base de datos
     const activoActualizado = await ActivoModel.actualizarActivo(
       id,
       req.usuario.id,
@@ -331,31 +383,32 @@ async function actualizarActivo(req, res) {
     );
 
     if (!activoActualizado) {
-
       return res.status(404).json({
         error: 'No fue posible actualizar el activo.'
       });
-
     }
 
-    console.log('Activo actualizado:', activoActualizado);
-
     return res.status(200).json({
+
       mensaje: 'Activo actualizado correctamente.',
       activo: activoActualizado
+
     });
 
   } catch (error) {
 
-    console.error('Error al actualizar activo:', error);
+    console.error('ERROR AL ACTUALIZAR ACTIVO:', error);
 
     const esValidacion = error.message.startsWith('Debes completar');
 
     return res.status(esValidacion ? 400 : 500).json({
+
       error: esValidacion
         ? error.message
         : 'Error interno al actualizar el activo.',
+
       detalle: error.message
+
     });
 
   }
@@ -374,37 +427,32 @@ async function eliminarActivo(req, res) {
     const { id } = req.params;
 
     if (!/^\d+$/.test(id)) {
-
       return res.status(400).json({
         error: 'El identificador del activo no es válido.'
       });
-
     }
 
-    // Eliminar únicamente si pertenece al usuario
     const activoEliminado = await ActivoModel.eliminarActivo(
       id,
       req.usuario.id
     );
 
     if (!activoEliminado) {
-
       return res.status(404).json({
         error: 'No se encontró el activo o no tienes permiso para eliminarlo.'
       });
-
     }
 
-    console.log('Activo eliminado:', id);
-
     return res.status(200).json({
+
       mensaje: 'Activo eliminado correctamente.',
       activo: activoEliminado
+
     });
 
   } catch (error) {
 
-    console.error('Error al eliminar activo:', error);
+    console.error('ERROR AL ELIMINAR ACTIVO:', error);
 
     return res.status(500).json({
       error: 'Error interno al eliminar el activo.',
@@ -417,7 +465,7 @@ async function eliminarActivo(req, res) {
 
 
 // ============================================
-// RF05: CLASIFICAR UN ACTIVO CON IA
+// RF05: CLASIFICAR ACTIVO CON IA
 // ============================================
 
 async function clasificarActivo(req, res) {
@@ -426,7 +474,7 @@ async function clasificarActivo(req, res) {
 
   if (descripcion.length < 3) {
     return res.status(400).json({
-      error: 'Describe el activo con algunas palabras: qué es, marca o programa y para qué se usa.'
+      error: 'Describe el activo con algunas palabras.'
     });
   }
 
@@ -434,23 +482,29 @@ async function clasificarActivo(req, res) {
 
     const resultado = await clasificarConIA(descripcion);
 
-    return res.status(200).json({ ...resultado, descripcion });
+    return res.status(200).json({
+      ...resultado,
+      descripcion
+    });
 
   } catch (error) {
 
     if (error instanceof ServicioIANoDisponible) {
-      // RNF08: sin IA, el usuario puede seguir registrando de forma manual
       return res.status(503).json({
-        error: 'El asistente de IA no está disponible en este momento. Puedes elegir el tipo de activo manualmente.'
+        error: 'El servicio de IA no está disponible.'
       });
     }
 
-    console.error('Error al clasificar activo:', error.message);
+    console.error('ERROR AL CLASIFICAR ACTIVO:', error.message);
 
     return res.status(error.status || 500).json({
-      error: error.status ? error.message : 'No fue posible clasificar el activo.'
+      error: error.status
+        ? error.message
+        : 'No fue posible clasificar el activo.'
     });
+
   }
+
 }
 
 
@@ -463,19 +517,26 @@ async function obtenerFichaActivo(req, res) {
   const { id } = req.params;
 
   if (!/^\d+$/.test(id)) {
-    return res.status(400).json({ error: 'El identificador del activo no es válido.' });
+    return res.status(400).json({
+      error: 'El identificador del activo no es válido.'
+    });
   }
 
   try {
 
-    const activo = await ActivoModel.obtenerActivoPorId(id, req.usuario.id);
+    const activo = await ActivoModel.obtenerActivoPorId(
+      id,
+      req.usuario.id
+    );
 
     if (!activo) {
-      return res.status(404).json({ error: 'No se encontró el activo solicitado.' });
+      return res.status(404).json({
+        error: 'No se encontró el activo solicitado.'
+      });
     }
 
-    // RNF05: a la IA solo se envía lo necesario (sin nombres de personas)
     const ficha = await generarFicha({
+
       id: activo.id,
       nombre_activo: activo.nombre_activo,
       tipo_activo: activo.tipo_activo,
@@ -490,6 +551,7 @@ async function obtenerFichaActivo(req, res) {
       copias: activo.copias,
       amenazas: activo.amenazas,
       clasificacion_ia: activo.clasificacion_ia
+
     });
 
     return res.status(200).json(ficha);
@@ -498,27 +560,171 @@ async function obtenerFichaActivo(req, res) {
 
     if (error instanceof ServicioIANoDisponible) {
       return res.status(503).json({
-        error: 'El servicio de IA no está disponible en este momento. Intenta de nuevo más tarde.'
+        error: 'El servicio de IA no está disponible.'
       });
     }
 
-    console.error('Error al generar la ficha:', error.message);
+    console.error('ERROR AL GENERAR FICHA:', error.message);
 
-    return res.status(500).json({ error: 'No fue posible generar la ficha del activo.' });
+    return res.status(500).json({
+      error: 'No fue posible generar la ficha del activo.'
+    });
+
   }
+
 }
 
 
 // ============================================
-// EXPORTAR FUNCIONES
+// EVALUAR ACTIVO EXISTENTE CON CLARA IA
+// ============================================
+
+async function evaluarRiesgoActivo(req, res) {
+
+  try {
+
+    const id = Number(req.params.id);
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        error: 'El ID del activo no es válido.'
+      });
+    }
+
+    const activo = await ActivoModel.obtenerActivoPorId(
+      id,
+      req.usuario.id
+    );
+
+    if (!activo) {
+      return res.status(404).json({
+        error: 'No se encontró el activo o no tienes permiso para consultarlo.'
+      });
+    }
+
+    console.log('================================');
+    console.log('CLARA IA: INICIANDO EVALUACIÓN');
+    console.log('Activo:', activo.nombre_activo);
+    console.log('ID:', activo.id);
+    console.log('================================');
+
+    const resultadoIA = await evaluarRiesgo(activo);
+
+    if (!resultadoIA || !resultadoIA.analisis) {
+      throw new Error('CLARA IA no devolvió un análisis válido.');
+    }
+
+    const evaluacion = await ActivoModel.guardarEvaluacionRiesgo({
+
+      activo_id: activo.id,
+      analisis: resultadoIA.analisis,
+      modelo: resultadoIA.modelo,
+      metodologia: resultadoIA.metodologia || 'ISO 27005'
+
+    });
+
+    console.log('CLARA IA: EVALUACIÓN GUARDADA CORRECTAMENTE');
+
+    return res.status(200).json({
+
+      estado: 'completado',
+
+      mensaje: 'El análisis de CLARA IA se realizó correctamente.',
+
+      activo: {
+        id: activo.id,
+        nombre_activo: activo.nombre_activo,
+        tipo_activo: activo.tipo_activo,
+        area: activo.area
+      },
+
+      evaluacion_id: evaluacion.id,
+
+      analisis: resultadoIA.analisis,
+
+      modelo: resultadoIA.modelo,
+
+      metodologia: resultadoIA.metodologia || 'ISO 27005'
+
+    });
+
+  } catch (error) {
+
+    console.error(
+      'ERROR EVALUANDO ACTIVO CON CLARA IA:',
+      error
+    );
+
+    return res.status(500).json({
+
+      estado: 'error',
+
+      error: error.message || 'No fue posible evaluar el activo.'
+
+    });
+
+  }
+
+}
+
+
+// ============================================
+// LISTAR EVALUACIONES DE RIESGO GUARDADAS
+// ============================================
+
+async function listarEvaluacionesRiesgo(req, res) {
+
+  try {
+
+    const usuarioId = req.usuario.id;
+
+    const evaluaciones =
+      await ActivoModel.obtenerEvaluacionesRiesgoPorUsuario(usuarioId);
+
+    return res.status(200).json({
+
+      estado: 'exitoso',
+      mensaje: 'Evaluaciones de riesgos consultadas correctamente.',
+      total: evaluaciones.length,
+      evaluaciones
+
+    });
+
+  } catch (error) {
+
+    console.error(
+      'ERROR AL CONSULTAR EVALUACIONES DE RIESGO:',
+      error
+    );
+
+    return res.status(500).json({
+
+      estado: 'error',
+      mensaje: 'No fue posible consultar las evaluaciones de riesgos.'
+
+    });
+
+  }
+
+}
+
+
+// ============================================
+// EXPORTAR CONTROLADORES
 // ============================================
 
 module.exports = {
+
   obtenerFichaActivo,
   clasificarActivo,
   registrarActivo,
   obtenerActivos,
   obtenerActivoPorId,
   actualizarActivo,
-  eliminarActivo
+  eliminarActivo,
+  evaluarRiesgoActivo,
+
+  // Consulta de evaluaciones guardadas
+  listarEvaluacionesRiesgo
+
 };

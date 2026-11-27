@@ -6,6 +6,7 @@ import Layout from '../Layouts/Layout.vue'
 import Inventario from '../views/Inventario.vue'
 import InventarioActivos from '../components/InventarioActivos.vue'
 import EmpresaComponent from '../components/EmpresaComponent.vue'
+import AnalisisClara from '../views/AnalisisClara.vue'
 
 const routes = [
   // Rutas públicas (sin layout)
@@ -93,7 +94,13 @@ const routes = [
         path: '/mis-datos',
         name: 'MisDatos',
         component: () => import('../views/MisDatos.vue')
-      }
+      },
+      {
+  path: '/analisis-clara',
+  name: 'AnalisisClara',
+  component: AnalisisClara,
+  meta: { requiresAuth: true }
+}
     ]
   }
 ]

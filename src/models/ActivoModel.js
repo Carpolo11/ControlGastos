@@ -1,11 +1,12 @@
 
-// models/ActivoModel.js
 const db = require('../db');
 
 // ============================================
 // REGISTRAR UN ACTIVO
 // ============================================
+
 async function insertarActivo(activo) {
+
   const query = `
     INSERT INTO activos (
       usuario_id,
@@ -76,21 +77,93 @@ async function insertarActivo(activo) {
     activo.recuperacion,
     activo.tiempo_recuperacion || null,
     activo.ubicacion_datos || null,
-    activo.amenazas || [],              // text[] -> sin JSON.stringify
+    activo.amenazas || [],
     activo.vulnerabilidades || null,
     activo.incidentes || null,
     activo.observaciones || null,
     activo.actualizaciones || null,
     activo.proteccion || null,
-    activo.clasificacion_ia  ? JSON.stringify(activo.clasificacion_ia) : null
+    activo.clasificacion_ia
+      ? JSON.stringify(activo.clasificacion_ia)
+      : null
   ];
 
   const result = await db.query(query, values);
 
   return result.rows[0];
 }
-// Obtener los activos del usuario autenticado
+
+
+// ============================================
+// GUARDAR EVALUACIÓN DE RIESGOS DE CLARA IA
+// ============================================
+
+async function guardarEvaluacionRiesgo(evaluacion) {
+
+  const query = `
+    INSERT INTO evaluaciones_riesgos (
+      activo_id,
+      analisis,
+      modelo,
+      metodologia,
+      estado
+    )
+    VALUES ($1, $2::jsonb, $3, $4, $5)
+    RETURNING *;
+  `;
+
+  const values = [
+    evaluacion.activo_id,
+    JSON.stringify(evaluacion.analisis),
+    evaluacion.modelo || null,
+    evaluacion.metodologia || 'ISO 27005',
+    'completado'
+  ];
+
+  const result = await db.query(query, values);
+
+  return result.rows[0];
+}
+
+
+// ============================================
+// OBTENER EVALUACIONES DE RIESGO POR USUARIO
+// ============================================
+
+async function obtenerEvaluacionesRiesgoPorUsuario(usuarioId) {
+
+  const query = `
+    SELECT
+      er.id,
+      er.activo_id,
+      er.analisis,
+      er.modelo,
+      er.metodologia,
+      er.estado,
+      er.fecha_evaluacion,
+      a.nombre_activo,
+      a.tipo_activo,
+      a.area,
+      a.responsable
+    FROM evaluaciones_riesgos er
+    INNER JOIN activos a
+      ON a.id = er.activo_id
+    WHERE a.usuario_id = $1
+    ORDER BY er.fecha_evaluacion DESC;
+  `;
+
+  const result = await db.query(query, [usuarioId]);
+
+  return result.rows;
+}
+
+
+// ============================================
+// OBTENER LOS ACTIVOS DEL USUARIO
+// ============================================
+
 async function obtenerActivosPorUsuario(usuario_id) {
+
   const query = `
     SELECT *
     FROM activos
@@ -103,8 +176,13 @@ async function obtenerActivosPorUsuario(usuario_id) {
   return result.rows;
 }
 
-// Obtener un activo por ID, siempre que pertenezca al usuario
+
+// ============================================
+// OBTENER UN ACTIVO POR ID
+// ============================================
+
 async function obtenerActivoPorId(id, usuario_id) {
+
   const query = `
     SELECT *
     FROM activos
@@ -116,8 +194,101 @@ async function obtenerActivoPorId(id, usuario_id) {
   return result.rows[0];
 }
 
-// Eliminar un activo del usuario autenticado
+
+// ============================================
+// ACTUALIZAR UN ACTIVO
+// ============================================
+
+async function actualizarActivo(id, usuario_id, activo) {
+
+  const query = `
+    UPDATE activos
+    SET
+      nombre_activo = $1,
+      tipo_activo = $2,
+      uso = $3,
+      area = $4,
+      responsable = $5,
+      propietario = $6,
+      datos = $7::jsonb,
+      impacto = $8::jsonb,
+      clasificacion = $9,
+      acceso = $10,
+      control_acceso = $11,
+      impacto_confidencialidad = $12,
+      proteccion_confidencialidad = $13,
+      quien_modifica = $14,
+      registro_cambios = $15,
+      validacion_datos = $16,
+      proteccion_integridad = $17,
+      impacto_integridad = $18,
+      dependencia = $19,
+      impacto_disponibilidad = $20,
+      copias = $21,
+      recuperacion = $22,
+      tiempo_recuperacion = $23,
+      ubicacion_datos = $24,
+      amenazas = $25,
+      vulnerabilidades = $26,
+      incidentes = $27,
+      observaciones = $28,
+      actualizaciones = $29,
+      proteccion = $30,
+      clasificacion_ia = $31::jsonb
+    WHERE id = $32 AND usuario_id = $33
+    RETURNING *;
+  `;
+
+  const values = [
+    activo.nombre_activo,
+    activo.tipo_activo,
+    activo.uso,
+    activo.area,
+    activo.responsable || null,
+    activo.propietario || null,
+    JSON.stringify(activo.datos || []),
+    JSON.stringify(activo.impacto || {}),
+    activo.clasificacion,
+    activo.acceso,
+    activo.control_acceso,
+    activo.impacto_confidencialidad,
+    activo.proteccion_confidencialidad || null,
+    activo.quien_modifica,
+    activo.registro_cambios,
+    activo.validacion_datos,
+    activo.proteccion_integridad || null,
+    activo.impacto_integridad,
+    activo.dependencia,
+    activo.impacto_disponibilidad,
+    activo.copias,
+    activo.recuperacion,
+    activo.tiempo_recuperacion || null,
+    activo.ubicacion_datos || null,
+    activo.amenazas || [],
+    activo.vulnerabilidades || null,
+    activo.incidentes || null,
+    activo.observaciones || null,
+    activo.actualizaciones || null,
+    activo.proteccion || null,
+    activo.clasificacion_ia
+      ? JSON.stringify(activo.clasificacion_ia)
+      : null,
+    id,
+    usuario_id
+  ];
+
+  const result = await db.query(query, values);
+
+  return result.rows[0];
+}
+
+
+// ============================================
+// ELIMINAR UN ACTIVO
+// ============================================
+
 async function eliminarActivo(id, usuario_id) {
+
   const query = `
     DELETE FROM activos
     WHERE id = $1 AND usuario_id = $2
@@ -129,9 +300,17 @@ async function eliminarActivo(id, usuario_id) {
   return result.rows[0];
 }
 
+
+// ============================================
+// EXPORTAR FUNCIONES
+// ============================================
+
 module.exports = {
   insertarActivo,
+  guardarEvaluacionRiesgo,
+  obtenerEvaluacionesRiesgoPorUsuario,
   obtenerActivosPorUsuario,
   obtenerActivoPorId,
+  actualizarActivo,
   eliminarActivo
 };
