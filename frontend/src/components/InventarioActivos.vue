@@ -1,3 +1,4 @@
+
 <template>
   <div class="activos-wrapper">
 
@@ -60,7 +61,6 @@
 
         <!-- PROGRESO -->
         <section class="progress-section">
-
           <div class="progress-info">
             <span>
               Paso {{ paso }} de {{ nombresPasos.length }}
@@ -138,7 +138,7 @@
               </div>
             </div>
 
-                        <!-- RF05: la IA sugiere la categoría y las características -->
+            <!-- CLASIFICADOR IA -->
             <ClasificadorIA
               @aplicar="aplicarClasificacionIA"
               @descartar="form.clasificacion_ia = null"
@@ -233,21 +233,7 @@
 
             </div>
 
-            <div class="form-group">
-              <label for="propietario">
-                Propietario o área que autoriza su uso
-              </label>
-
-              <input
-                id="propietario"
-                v-model.trim="form.propietario"
-                type="text"
-                placeholder="Ej. Dirección administrativa"
-              />
-            </div>
-
           </section>
-
 
           <!-- =========================== -->
           <!-- PASO 2: CONFIDENCIALIDAD     -->
@@ -414,21 +400,7 @@
               </select>
             </div>
 
-            <div class="form-group">
-              <label for="proteccion_confidencialidad">
-                ¿Qué medidas protegen la información contra accesos no autorizados?
-              </label>
-
-              <textarea
-                id="proteccion_confidencialidad"
-                v-model.trim="form.proteccion_confidencialidad"
-                rows="3"
-                placeholder="Ej. Permisos por usuario, MFA, cifrado, políticas de acceso..."
-              ></textarea>
-            </div>
-
           </section>
-
 
           <!-- =========================== -->
           <!-- PASO 3: INTEGRIDAD           -->
@@ -524,19 +496,6 @@
             </div>
 
             <div class="form-group">
-              <label for="proteccion_integridad">
-                ¿Qué mecanismos evitan modificaciones no autorizadas?
-              </label>
-
-              <textarea
-                id="proteccion_integridad"
-                v-model.trim="form.proteccion_integridad"
-                rows="3"
-                placeholder="Ej. Permisos, control de versiones, firmas digitales, auditorías..."
-              ></textarea>
-            </div>
-
-            <div class="form-group">
               <label for="impacto_integridad">
                 ¿Qué consecuencias tendría que la información fuera
                 modificada, dañada o eliminada incorrectamente? *
@@ -571,7 +530,6 @@
             </div>
 
           </section>
-
 
           <!-- =========================== -->
           <!-- PASO 4: DISPONIBILIDAD       -->
@@ -757,7 +715,6 @@
 
           </section>
 
-
           <!-- =========================== -->
           <!-- PASO 5: REVISIÓN             -->
           <!-- =========================== -->
@@ -775,79 +732,6 @@
                   para la gestión de riesgos.
                 </p>
               </div>
-            </div>
-
-            <div class="form-group">
-              <label>
-                ¿Qué amenazas o situaciones podrían afectar este activo?
-              </label>
-
-              <div class="options-list">
-
-                <label
-                  v-for="amenaza in opcionesAmenazas"
-                  :key="amenaza"
-                  class="option-row"
-                  :class="{
-                    selected: form.amenazas.includes(amenaza)
-                  }"
-                >
-                  <input
-                    v-model="form.amenazas"
-                    type="checkbox"
-                    :value="amenaza"
-                  />
-
-                  <span>{{ amenaza }}</span>
-                </label>
-
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label for="vulnerabilidades">
-                ¿Qué debilidades podrían ser aprovechadas por esas amenazas?
-              </label>
-
-              <textarea
-                id="vulnerabilidades"
-                v-model.trim="form.vulnerabilidades"
-                rows="3"
-                placeholder="Ej. Contraseñas débiles, sistemas sin actualizar, falta de copias de seguridad..."
-              ></textarea>
-            </div>
-
-            <div class="form-group">
-              <label for="incidentes">
-                ¿Has observado incidentes o situaciones sospechosas
-                relacionadas con este activo?
-              </label>
-
-              <select
-                id="incidentes"
-                v-model="form.incidentes"
-              >
-                <option disabled value="">
-                  Selecciona una opción
-                </option>
-
-                <option>Sí</option>
-                <option>No</option>
-                <option>No estoy seguro</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="observaciones">
-                Observaciones adicionales
-              </label>
-
-              <textarea
-                id="observaciones"
-                v-model.trim="form.observaciones"
-                rows="3"
-                placeholder="Describe cualquier detalle importante sobre el activo."
-              ></textarea>
             </div>
 
             <!-- RESUMEN -->
@@ -890,7 +774,6 @@
             </div>
 
           </section>
-
 
           <!-- BOTONES DE NAVEGACIÓN -->
           <footer class="form-actions">
@@ -996,19 +879,6 @@ const opcionesDatos = [
   'Otros datos'
 ]
 
-const opcionesAmenazas = [
-  'Malware o ransomware',
-  'Phishing o ingeniería social',
-  'Acceso no autorizado',
-  'Error humano',
-  'Falla de hardware o software',
-  'Corte de energía',
-  'Desastre natural o incendio',
-  'Robo o pérdida del equipo',
-  'Ataque de denegación de servicio',
-  'Fuga o divulgación de información'
-]
-
 
 // ESTADO INICIAL DEL FORMULARIO
 const estadoInicial = () => ({
@@ -1019,7 +889,6 @@ const estadoInicial = () => ({
   uso: '',
   area: '',
   responsable: '',
-  propietario: '',
 
   // Confidencialidad
   datos: [],
@@ -1027,13 +896,11 @@ const estadoInicial = () => ({
   acceso: '',
   control_acceso: '',
   impacto_confidencialidad: '',
-  proteccion_confidencialidad: '',
 
   // Integridad
   quien_modifica: '',
   registro_cambios: '',
   validacion_datos: '',
-  proteccion_integridad: '',
   impacto_integridad: '',
 
   // Disponibilidad
@@ -1042,57 +909,57 @@ const estadoInicial = () => ({
   copias: '',
   recuperacion: '',
   tiempo_recuperacion: '',
-  ubicacion_datos: '',
-
-  // Amenazas y vulnerabilidades
-  amenazas: [],
-  vulnerabilidades: '',
-  incidentes: '',
-  observaciones: ''
+  ubicacion_datos: ''
 })
 
 const form = reactive(estadoInicial())
 
-// RF05: usar la clasificación sugerida por la IA.
-// El usuario puede cambiar el tipo después; el backend guarda si lo corrigió.
+
+// RF05: CLASIFICACIÓN MEDIANTE IA
 function aplicarClasificacionIA(resultado) {
   form.tipo_activo = resultado.categoria
   form.clasificacion_ia = resultado
 }
 
+
 // RESUMEN DE LA INFORMACIÓN
 const resumen = computed(() => [
+  // Identificación
   { label: 'Nombre del activo', value: form.nombre_activo },
   { label: 'Tipo de activo', value: form.tipo_activo },
   { label: 'Uso', value: form.uso },
   { label: 'Área', value: form.area },
   { label: 'Responsable', value: form.responsable },
-  { label: 'Propietario', value: form.propietario },
 
+  // Confidencialidad
   { label: 'Información procesada', value: form.datos },
   { label: 'Clasificación de información', value: form.clasificacion },
   { label: 'Quién accede', value: form.acceso },
   { label: 'Control de acceso', value: form.control_acceso },
-  { label: 'Impacto en confidencialidad', value: form.impacto_confidencialidad },
-  { label: 'Protección de confidencialidad', value: form.proteccion_confidencialidad },
+  {
+    label: 'Impacto en confidencialidad',
+    value: form.impacto_confidencialidad
+  },
 
+  // Integridad
   { label: 'Quién modifica', value: form.quien_modifica },
   { label: 'Registro de cambios', value: form.registro_cambios },
   { label: 'Verificación de información', value: form.validacion_datos },
-  { label: 'Protección de integridad', value: form.proteccion_integridad },
   { label: 'Impacto en integridad', value: form.impacto_integridad },
 
+  // Disponibilidad
   { label: 'Dependencia del activo', value: form.dependencia },
-  { label: 'Impacto en disponibilidad', value: form.impacto_disponibilidad },
+  {
+    label: 'Impacto en disponibilidad',
+    value: form.impacto_disponibilidad
+  },
   { label: 'Copias de seguridad', value: form.copias },
   { label: 'Procedimiento de recuperación', value: form.recuperacion },
-  { label: 'Tiempo tolerable fuera de servicio', value: form.tiempo_recuperacion },
-  { label: 'Ubicación de información', value: form.ubicacion_datos },
-
-  { label: 'Amenazas identificadas', value: form.amenazas },
-  { label: 'Vulnerabilidades', value: form.vulnerabilidades },
-  { label: 'Incidentes', value: form.incidentes },
-  { label: 'Observaciones', value: form.observaciones }
+  {
+    label: 'Tiempo tolerable fuera de servicio',
+    value: form.tiempo_recuperacion
+  },
+  { label: 'Ubicación de información', value: form.ubicacion_datos }
 ])
 
 
@@ -1108,9 +975,10 @@ function mostrar(valor) {
 }
 
 
-// AVANZAR SIN VALIDAR CAMPOS
+// AVANZAR AL SIGUIENTE PASO
 function siguiente() {
   mensaje.value = ''
+  errorServidor.value = ''
 
   if (paso.value < nombresPasos.length) {
     paso.value++
@@ -1232,8 +1100,7 @@ async function registrarActivo() {
 
     const datosEnviar = {
       ...form,
-      datos: [...form.datos],
-      amenazas: [...form.amenazas]
+      datos: [...form.datos]
     }
 
     console.log(

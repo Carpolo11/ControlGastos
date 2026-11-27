@@ -72,9 +72,19 @@ function prepararActivo(body) {
     recuperacion
   } = body;
 
+  // ------------------------------------------
+  // VALIDAR IDENTIFICACIÓN
+  // ------------------------------------------
+
   if (!nombre_activo || !tipo_activo || !uso || !area) {
-    throw new Error('Debes completar los datos básicos del activo.');
+    throw new Error(
+      'Debes completar los datos básicos del activo.'
+    );
   }
+
+  // ------------------------------------------
+  // VALIDAR CONFIDENCIALIDAD
+  // ------------------------------------------
 
   if (
     !clasificacion ||
@@ -82,8 +92,14 @@ function prepararActivo(body) {
     !control_acceso ||
     !impacto_confidencialidad
   ) {
-    throw new Error('Debes completar las preguntas de confidencialidad.');
+    throw new Error(
+      'Debes completar las preguntas de confidencialidad.'
+    );
   }
+
+  // ------------------------------------------
+  // VALIDAR INTEGRIDAD
+  // ------------------------------------------
 
   if (
     !quien_modifica ||
@@ -91,8 +107,14 @@ function prepararActivo(body) {
     !validacion_datos ||
     !impacto_integridad
   ) {
-    throw new Error('Debes completar las preguntas de integridad.');
+    throw new Error(
+      'Debes completar las preguntas de integridad.'
+    );
   }
+
+  // ------------------------------------------
+  // VALIDAR DISPONIBILIDAD
+  // ------------------------------------------
 
   if (
     !dependencia ||
@@ -100,8 +122,14 @@ function prepararActivo(body) {
     !copias ||
     !recuperacion
   ) {
-    throw new Error('Debes completar las preguntas de disponibilidad.');
+    throw new Error(
+      'Debes completar las preguntas de disponibilidad.'
+    );
   }
+
+  // ------------------------------------------
+  // CONSTRUIR ACTIVO
+  // ------------------------------------------
 
   return {
 
@@ -117,27 +145,25 @@ function prepararActivo(body) {
     area,
 
     responsable: body.responsable || null,
-    propietario: body.propietario || null,
 
-    datos: Array.isArray(body.datos) ? body.datos : [],
+    // Información que maneja el activo
+    datos: Array.isArray(body.datos)
+      ? body.datos
+      : [],
 
+    // CONFIDENCIALIDAD
     clasificacion,
     acceso,
     control_acceso,
     impacto_confidencialidad,
 
-    proteccion_confidencialidad:
-      body.proteccion_confidencialidad || null,
-
+    // INTEGRIDAD
     quien_modifica,
     registro_cambios,
     validacion_datos,
-
-    proteccion_integridad:
-      body.proteccion_integridad || null,
-
     impacto_integridad,
 
+    // DISPONIBILIDAD
     dependencia,
     impacto_disponibilidad,
     copias,
@@ -149,26 +175,15 @@ function prepararActivo(body) {
     ubicacion_datos:
       body.ubicacion_datos || null,
 
-    amenazas: Array.isArray(body.amenazas)
-      ? body.amenazas
-      : [],
-
-    vulnerabilidades: body.vulnerabilidades || null,
-    incidentes: body.incidentes || null,
-    observaciones: body.observaciones || null,
-
+    // MATRIZ CIA
     impacto: {
       confidencialidad: impacto_confidencialidad,
       integridad: impacto_integridad,
       disponibilidad: impacto_disponibilidad
     },
 
-    actualizaciones: registro_cambios,
-
-    proteccion: [
-      body.proteccion_confidencialidad || '',
-      body.proteccion_integridad || ''
-    ].filter(Boolean).join(' | ')
+    // Información complementaria
+    actualizaciones: registro_cambios
 
   };
 }
@@ -182,8 +197,10 @@ async function registrarActivo(req, res) {
 
   try {
 
+    // 1. Preparar y validar la información
     const activo = prepararActivo(req.body);
 
+    // 2. Guardar activo en PostgreSQL
     const nuevoActivo = await ActivoModel.insertarActivo({
       ...activo,
       usuario_id: req.usuario.id
@@ -191,19 +208,25 @@ async function registrarActivo(req, res) {
 
     console.log('ACTIVO REGISTRADO:', nuevoActivo.id);
 
+    // 3. Iniciar evaluación de riesgos
     let evaluacionRiesgo = null;
     let estadoEvaluacion = 'pendiente';
 
     try {
 
-      console.log('CLARA IA: iniciando evaluación de riesgos...');
+      console.log(
+        'CLARA IA: iniciando evaluación de riesgos...'
+      );
 
       const resultadoIA = await evaluarRiesgo(nuevoActivo);
 
       if (!resultadoIA || !resultadoIA.analisis) {
-        throw new Error('CLARA IA no devolvió un análisis válido.');
+        throw new Error(
+          'CLARA IA no devolvió un análisis válido.'
+        );
       }
 
+      // 4. Guardar evaluación de riesgos
       evaluacionRiesgo =
         await ActivoModel.guardarEvaluacionRiesgo({
 
@@ -216,7 +239,9 @@ async function registrarActivo(req, res) {
 
       estadoEvaluacion = 'completado';
 
-      console.log('CLARA IA: evaluación guardada correctamente.');
+      console.log(
+        'CLARA IA: evaluación guardada correctamente.'
+      );
 
     } catch (errorIA) {
 
@@ -225,14 +250,18 @@ async function registrarActivo(req, res) {
         errorIA.message
       );
 
+      // El activo permanece registrado.
       estadoEvaluacion = 'pendiente';
 
     }
 
+    // 5. Responder al frontend
     return res.status(201).json({
 
       mensaje: 'Activo registrado correctamente.',
+
       activo: nuevoActivo,
+
       estado_evaluacion: estadoEvaluacion,
 
       evaluacion_riesgo: evaluacionRiesgo
@@ -243,7 +272,10 @@ async function registrarActivo(req, res) {
 
   } catch (error) {
 
-    console.error('ERROR AL REGISTRAR ACTIVO:', error);
+    console.error(
+      'ERROR AL REGISTRAR ACTIVO:',
+      error
+    );
 
     const esValidacion = [
       'Debes completar los datos básicos del activo.',
@@ -289,7 +321,10 @@ async function obtenerActivos(req, res) {
 
   } catch (error) {
 
-    console.error('ERROR AL CONSULTAR ACTIVOS:', error);
+    console.error(
+      'ERROR AL CONSULTAR ACTIVOS:',
+      error
+    );
 
     return res.status(500).json({
       error: 'Error al obtener los activos.'
@@ -336,7 +371,10 @@ async function obtenerActivoPorId(req, res) {
 
   } catch (error) {
 
-    console.error('ERROR AL CONSULTAR ACTIVO:', error);
+    console.error(
+      'ERROR AL CONSULTAR ACTIVO:',
+      error
+    );
 
     return res.status(500).json({
       error: 'Error al obtener el activo.'
@@ -363,6 +401,7 @@ async function actualizarActivo(req, res) {
       });
     }
 
+    // Verificar que el activo pertenezca al usuario
     const activoExistente = await ActivoModel.obtenerActivoPorId(
       id,
       req.usuario.id
@@ -374,8 +413,10 @@ async function actualizarActivo(req, res) {
       });
     }
 
+    // Preparar información actualizada
     const datosActualizados = prepararActivo(req.body);
 
+    // Actualizar en PostgreSQL
     const activoActualizado = await ActivoModel.actualizarActivo(
       id,
       req.usuario.id,
@@ -397,9 +438,17 @@ async function actualizarActivo(req, res) {
 
   } catch (error) {
 
-    console.error('ERROR AL ACTUALIZAR ACTIVO:', error);
+    console.error(
+      'ERROR AL ACTUALIZAR ACTIVO:',
+      error
+    );
 
-    const esValidacion = error.message.startsWith('Debes completar');
+    const esValidacion = [
+      'Debes completar los datos básicos del activo.',
+      'Debes completar las preguntas de confidencialidad.',
+      'Debes completar las preguntas de integridad.',
+      'Debes completar las preguntas de disponibilidad.'
+    ].includes(error.message);
 
     return res.status(esValidacion ? 400 : 500).json({
 
@@ -452,11 +501,17 @@ async function eliminarActivo(req, res) {
 
   } catch (error) {
 
-    console.error('ERROR AL ELIMINAR ACTIVO:', error);
+    console.error(
+      'ERROR AL ELIMINAR ACTIVO:',
+      error
+    );
 
     return res.status(500).json({
+
       error: 'Error interno al eliminar el activo.',
+
       detalle: error.message
+
     });
 
   }
@@ -470,7 +525,9 @@ async function eliminarActivo(req, res) {
 
 async function clasificarActivo(req, res) {
 
-  const descripcion = (req.body.descripcion || '').trim();
+  const descripcion = (
+    req.body.descripcion || ''
+  ).trim();
 
   if (descripcion.length < 3) {
     return res.status(400).json({
@@ -483,8 +540,11 @@ async function clasificarActivo(req, res) {
     const resultado = await clasificarConIA(descripcion);
 
     return res.status(200).json({
+
       ...resultado,
+
       descripcion
+
     });
 
   } catch (error) {
@@ -495,12 +555,17 @@ async function clasificarActivo(req, res) {
       });
     }
 
-    console.error('ERROR AL CLASIFICAR ACTIVO:', error.message);
+    console.error(
+      'ERROR AL CLASIFICAR ACTIVO:',
+      error.message
+    );
 
     return res.status(error.status || 500).json({
+
       error: error.status
         ? error.message
         : 'No fue posible clasificar el activo.'
+
     });
 
   }
@@ -549,7 +614,6 @@ async function obtenerFichaActivo(req, res) {
       impacto_disponibilidad: activo.impacto_disponibilidad,
       dependencia: activo.dependencia,
       copias: activo.copias,
-      amenazas: activo.amenazas,
       clasificacion_ia: activo.clasificacion_ia
 
     });
@@ -564,7 +628,10 @@ async function obtenerFichaActivo(req, res) {
       });
     }
 
-    console.error('ERROR AL GENERAR FICHA:', error.message);
+    console.error(
+      'ERROR AL GENERAR FICHA:',
+      error.message
+    );
 
     return res.status(500).json({
       error: 'No fue posible generar la ficha del activo.'
@@ -611,7 +678,9 @@ async function evaluarRiesgoActivo(req, res) {
     const resultadoIA = await evaluarRiesgo(activo);
 
     if (!resultadoIA || !resultadoIA.analisis) {
-      throw new Error('CLARA IA no devolvió un análisis válido.');
+      throw new Error(
+        'CLARA IA no devolvió un análisis válido.'
+      );
     }
 
     const evaluacion = await ActivoModel.guardarEvaluacionRiesgo({
@@ -623,7 +692,9 @@ async function evaluarRiesgoActivo(req, res) {
 
     });
 
-    console.log('CLARA IA: EVALUACIÓN GUARDADA CORRECTAMENTE');
+    console.log(
+      'CLARA IA: EVALUACIÓN GUARDADA CORRECTAMENTE'
+    );
 
     return res.status(200).json({
 
@@ -659,7 +730,8 @@ async function evaluarRiesgoActivo(req, res) {
 
       estado: 'error',
 
-      error: error.message || 'No fue posible evaluar el activo.'
+      error: error.message ||
+        'No fue posible evaluar el activo.'
 
     });
 
@@ -679,13 +751,18 @@ async function listarEvaluacionesRiesgo(req, res) {
     const usuarioId = req.usuario.id;
 
     const evaluaciones =
-      await ActivoModel.obtenerEvaluacionesRiesgoPorUsuario(usuarioId);
+      await ActivoModel.obtenerEvaluacionesRiesgoPorUsuario(
+        usuarioId
+      );
 
     return res.status(200).json({
 
       estado: 'exitoso',
+
       mensaje: 'Evaluaciones de riesgos consultadas correctamente.',
+
       total: evaluaciones.length,
+
       evaluaciones
 
     });
@@ -700,6 +777,7 @@ async function listarEvaluacionesRiesgo(req, res) {
     return res.status(500).json({
 
       estado: 'error',
+
       mensaje: 'No fue posible consultar las evaluaciones de riesgos.'
 
     });
@@ -723,8 +801,6 @@ module.exports = {
   actualizarActivo,
   eliminarActivo,
   evaluarRiesgoActivo,
-
-  // Consulta de evaluaciones guardadas
   listarEvaluacionesRiesgo
 
 };
