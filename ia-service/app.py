@@ -8,6 +8,7 @@ Funcionalidades:
 - RF15: Análisis de múltiples activos.
 - RF16: Evaluación de riesgos mediante Ollama.
 - Matriz de riesgos 5x5 calculada mediante Python.
+- Generación y normalización de descripciones de escenarios.
 
 Uso:
     python app.py
@@ -158,20 +159,93 @@ def nivel(confianza: float) -> str:
     return "Baja"
 
 
+def texto_seguro(valor, valor_defecto=""):
+
+    """
+    Convierte un valor en texto seguro.
+    Evita mostrar None, diccionarios o listas como descripciones.
+    """
+
+    if isinstance(valor, str):
+
+        return valor.strip()
+
+    if isinstance(valor, (int, float)):
+
+        return str(valor)
+
+    return valor_defecto
+
+
+# ==========================================================
+# GENERAR DESCRIPCIÓN DE RESPALDO DEL ESCENARIO
+# ==========================================================
+
+def generar_descripcion_escenario(riesgo, activo=None):
+    """
+    Construye una descripción cuando Ollama no devuelve
+    el campo descripcion.
+
+    La descripción relaciona:
+    - Activo afectado.
+    - Amenaza.
+    - Vulnerabilidad.
+    - Consecuencia.
+
+    No reemplaza una descripción válida generada por Ollama.
+    """
+
+    nombre_activo = texto_seguro(
+        (activo or {}).get("nombre_activo"),
+        "el activo tecnológico"
+    )
+
+    amenaza = texto_seguro(
+        riesgo.get("amenaza")
+        or riesgo.get("amenaza_principal"),
+        "una amenaza de seguridad"
+    )
+
+    vulnerabilidad = texto_seguro(
+        riesgo.get("vulnerabilidad")
+        or riesgo.get("vulnerabilidad_principal"),
+        "una debilidad de seguridad"
+    )
+
+    consecuencia = texto_seguro(
+        riesgo.get("consecuencia")
+        or riesgo.get("impacto_potencial")
+        or riesgo.get("consecuencia_potencial"),
+        "afectaciones a la seguridad de la información"
+    )
+
+    descripcion = (
+        f"El activo tecnológico «{nombre_activo}» podría verse "
+        f"afectado por la amenaza de {amenaza}. Esta amenaza "
+        f"podría aprovechar la vulnerabilidad identificada como "
+        f"{vulnerabilidad}, permitiendo que se materialice un "
+        f"incidente de seguridad. Como resultado, podrían "
+        f"presentarse consecuencias como: {consecuencia}"
+    )
+
+    return descripcion + "."
+
+
 # ==========================================================
 # NORMALIZACIÓN DE LA RESPUESTA DE OLLAMA
 # ==========================================================
 
-def normalizar_resultado_ollama(resultado):
+def normalizar_resultado_ollama(resultado, activo=None):
     """
     Unifica los nombres de los campos que puede devolver Ollama.
 
+    También garantiza que cada escenario de riesgo tenga
+    una descripción.
+
     Ejemplos:
         nombre -> nombre_escenario
+        descripcion_riesgo -> descripcion
         recomendaciones -> recomendaciones_de_tratamiento
-
-    Esto evita errores cuando el modelo utiliza nombres
-    diferentes a los esperados por el backend.
     """
 
     if not isinstance(resultado, dict):
@@ -268,16 +342,60 @@ def normalizar_resultado_ollama(resultado):
 
         riesgo = riesgo.copy()
 
-        # Aceptar distintos nombres para el escenario.
+        # ----------------------------------------------
+        # NORMALIZAR NOMBRE DEL ESCENARIO
+        # ----------------------------------------------
+
         if not riesgo.get("nombre_escenario"):
 
             riesgo["nombre_escenario"] = (
                 riesgo.get("nombre")
+                or riesgo.get("titulo")
+                or riesgo.get("escenario")
                 or riesgo.get("name")
                 or f"Escenario de riesgo {indice + 1}"
             )
 
-        # Normalizar nombres alternativos de amenaza.
+        # ----------------------------------------------
+        # NORMALIZAR DESCRIPCIÓN
+        # ----------------------------------------------
+
+        if not texto_seguro(riesgo.get("descripcion")):
+
+            riesgo["descripcion"] = (
+                riesgo.get("descripcion_escenario")
+                or riesgo.get("descripcion_riesgo")
+                or riesgo.get("detalle")
+                or riesgo.get("explicacion")
+                or riesgo.get("resumen")
+                or riesgo.get("escenario_riesgo")
+                or ""
+            )
+
+        riesgo["descripcion"] = texto_seguro(
+            riesgo.get("descripcion")
+        )
+
+        # ----------------------------------------------
+        # GENERAR DESCRIPCIÓN SI OLLAMA NO LA ENTREGA
+        # ----------------------------------------------
+
+        if not riesgo["descripcion"]:
+
+            riesgo["descripcion"] = generar_descripcion_escenario(
+                riesgo,
+                activo
+            )
+
+            print(
+                f"[AVISO] Escenario {indice + 1}: "
+                "se generó una descripción de respaldo."
+            )
+
+        # ----------------------------------------------
+        # NORMALIZAR AMENAZA
+        # ----------------------------------------------
+
         if not riesgo.get("amenaza"):
 
             riesgo["amenaza"] = (
@@ -286,7 +404,10 @@ def normalizar_resultado_ollama(resultado):
                 or ""
             )
 
-        # Normalizar nombres alternativos de vulnerabilidad.
+        # ----------------------------------------------
+        # NORMALIZAR VULNERABILIDAD
+        # ----------------------------------------------
+
         if not riesgo.get("vulnerabilidad"):
 
             riesgo["vulnerabilidad"] = (
@@ -295,7 +416,10 @@ def normalizar_resultado_ollama(resultado):
                 or ""
             )
 
-        # Normalizar consecuencia.
+        # ----------------------------------------------
+        # NORMALIZAR CONSECUENCIA
+        # ----------------------------------------------
+
         if not riesgo.get("consecuencia"):
 
             riesgo["consecuencia"] = (
@@ -474,7 +598,6 @@ def calcular_nivel_riesgo(probabilidad, impacto):
 # RECALCULAR TODOS LOS ESCENARIOS DE RIESGO
 # ==========================================================
 
-
 def recalcular_escenarios_riesgo(analisis):
     """
     Recalcula los impactos y niveles de riesgo.
@@ -496,7 +619,6 @@ def recalcular_escenarios_riesgo(analisis):
 
     print("\n========== MATRIZ DE RIESGOS 5 X 5 ==========")
 
-    # Acumuladores de impactos globales.
     impactos_globales = {
         "confidencialidad": 0,
         "integridad": 0,
@@ -555,7 +677,6 @@ def recalcular_escenarios_riesgo(analisis):
                     "entre 1 y 5."
                 )
 
-            # Consolidar el impacto máximo por dimensión.
             impactos_globales[dimension] = max(
                 impactos_globales[dimension],
                 riesgo[dimension]
@@ -596,7 +717,6 @@ def recalcular_escenarios_riesgo(analisis):
 
         riesgo["probabilidad"] = evaluacion["probabilidad"]
 
-        # Impacto calculado desde las dimensiones CIA.
         riesgo["impacto"] = evaluacion["impacto"]
 
         riesgo["resultado_riesgo"] = evaluacion["resultado_riesgo"]
@@ -604,6 +724,8 @@ def recalcular_escenarios_riesgo(analisis):
         riesgo["nivel_riesgo"] = evaluacion["nivel_riesgo"]
 
         print(f"\nRiesgo {indice + 1}: {nombre_riesgo}")
+
+        print(f"Descripción: {riesgo.get('descripcion', '')}")
 
         print(f"Confidencialidad: {riesgo['confidencialidad']}")
 
@@ -947,37 +1069,65 @@ Su ausencia no debe impedir la evaluación inicial.
 - Disponibilidad.
 
 7. Cada escenario debe tener:
+- nombre_escenario: título claro y específico.
+- descripcion: explicación detallada de cómo podría
+  materializarse el escenario de riesgo.
+- amenaza: amenaza relacionada.
+- vulnerabilidad: vulnerabilidad relacionada.
+- consecuencia: consecuencia potencial.
 - Probabilidad: número entero de 1 a 5.
 - Impacto: número entero de 1 a 5.
 
-8. IMPORTANTE: el impacto es una valoración de gravedad
+8. La descripción de cada escenario es OBLIGATORIA.
+Nunca la dejes vacía, nula ni la reemplaces por
+"Sin descripción adicional".
+
+9. La descripción debe explicar claramente:
+
+- Qué activo tecnológico está en riesgo.
+- Qué amenaza podría afectar el activo.
+- Qué vulnerabilidad podría aprovechar la amenaza.
+- Cómo podría desarrollarse el escenario.
+- Qué podría suceder si el riesgo se materializa.
+
+10. La descripción debe ser un párrafo completo,
+con lenguaje profesional, claro y comprensible.
+Debe tener suficiente detalle para que un responsable
+de tecnología entienda cómo se podría materializar
+el riesgo.
+
+11. No confundas la descripción con la consecuencia:
+- Descripción: explica cómo podría ocurrir el riesgo.
+- Consecuencia: explica qué sucedería si se materializa.
+
+12. El impacto es una valoración de gravedad
 en una escala de 1 a 5. NO es el resultado de multiplicar
 probabilidad por impacto.
 
-9. NUNCA debes entregar un impacto de 10, 15, 20 o 25.
+13. NUNCA debes entregar un impacto de 10, 15, 20 o 25.
 Esos valores corresponden al resultado de la matriz,
 que será calculado exclusivamente por Python.
 
-10. Los valores de confidencialidad, integridad y
+14. Los valores de confidencialidad, integridad y
 disponibilidad deben ser números enteros de 1 a 5.
 
-11. El impacto general de cada escenario debe ser
+15. El impacto general de cada escenario debe ser
 coherente con sus impactos CIA.
 
-12. No inventes controles, incidentes o evidencias
+16. No inventes controles, incidentes o evidencias
 que no estén presentes en la información.
 
-13. No confundas una amenaza con una vulnerabilidad:
+17. No confundas una amenaza con una vulnerabilidad:
 - Amenaza: evento o acción que puede causar daño.
 - Vulnerabilidad: debilidad que puede ser aprovechada.
 
-14. No confundas la clasificación del activo con
+18. No confundas la clasificación del activo con
 la evaluación del impacto de un escenario.
 
-15. No utilices valores nulos, cadenas de texto,
+19. No utilices valores nulos, cadenas de texto,
 rangos ni explicaciones en los campos numéricos.
 
-16. No agregues texto antes ni después del JSON.
+20. No agregues texto antes ni después del JSON.
 
 IMPORTANTE:
 
@@ -1020,13 +1170,23 @@ FORMATO JSON OBLIGATORIO:
   "escenarios_de_riesgo": [
     {
       "nombre_escenario": "Nombre claro del escenario",
+
+      "descripcion": "Párrafo detallado que explique cómo la amenaza podría aprovechar la vulnerabilidad para afectar el activo y producir una consecuencia",
+
       "amenaza": "Amenaza relacionada",
+
       "vulnerabilidad": "Vulnerabilidad relacionada",
+
       "consecuencia": "Consecuencia potencial",
+
       "confidencialidad": 5,
+
       "integridad": 5,
+
       "disponibilidad": 5,
+
       "probabilidad": 3,
+
       "impacto": 5
     }
   ],
@@ -1049,17 +1209,28 @@ FORMATO JSON OBLIGATORIO:
   "conclusion": "Conclusión general del análisis"
 }
 
+EJEMPLO DE DESCRIPCIÓN:
+
+"El servidor que almacena información financiera podría
+verse comprometido mediante un ataque de phishing dirigido
+a los empleados de la organización. Un atacante podría
+obtener credenciales válidas y aprovechar la ausencia de
+controles de acceso adecuados para ingresar al sistema.
+Esta situación podría permitir el acceso no autorizado
+a información financiera confidencial."
+
 REGLAS FINALES DEL FORMATO:
 
 - Respeta exactamente los nombres de las propiedades.
 - Todos los arreglos deben existir, aunque estén vacíos.
+- Cada escenario debe incluir nombre_escenario y descripcion.
+- Cada escenario debe incluir amenaza y vulnerabilidad.
 - Cada escenario debe incluir probabilidad e impacto.
 - Probabilidad e impacto deben ser enteros entre 1 y 5.
 - Los valores CIA deben ser enteros entre 1 y 5.
 - No omitas las recomendaciones si existen vulnerabilidades.
 - Devuelve únicamente un objeto JSON válido.
 """
-
 
     # ------------------------------------------------------
     # 4. ENVIAR TODAS LAS RESPUESTAS A OLLAMA
@@ -1109,7 +1280,10 @@ REGLAS FINALES DEL FORMATO:
         print("       NORMALIZACIÓN DE RESPUESTA")
         print("=" * 65)
 
-        resultado = normalizar_resultado_ollama(resultado)
+        resultado = normalizar_resultado_ollama(
+            resultado,
+            activo
+        )
 
         print(
             json.dumps(
@@ -1256,6 +1430,23 @@ REGLAS FINALES DEL FORMATO:
             else:
 
                 print(f"[FALTA] Campo ausente: {campo}")
+
+        # Validar descripción individual de cada escenario.
+        for indice, riesgo in enumerate(riesgos):
+
+            if riesgo.get("descripcion"):
+
+                print(
+                    f"[OK] Escenario {indice + 1}: "
+                    "descripción disponible."
+                )
+
+            else:
+
+                print(
+                    f"[ERROR] Escenario {indice + 1}: "
+                    "no tiene descripción."
+                )
 
         print("==============================================\n")
 

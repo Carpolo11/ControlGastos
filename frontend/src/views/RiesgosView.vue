@@ -1,4 +1,3 @@
-
 <template>
   <div class="risks-page">
 
@@ -11,18 +10,13 @@
       </div>
 
       <button class="primary-button" @click="cargarEvaluaciones" :disabled="cargando">
-        <span>↻</span> Actualizar resultados
+        ↻ Actualizar resultados
       </button>
     </header>
 
     <!-- MENSAJES -->
-    <div v-if="error" class="notice notice-error">
-      {{ error }}
-    </div>
-
-    <div v-if="mensaje" class="notice notice-success">
-      {{ mensaje }}
-    </div>
+    <div v-if="error" class="notice notice-error">{{ error }}</div>
+    <div v-if="mensaje" class="notice notice-success">{{ mensaje }}</div>
 
     <!-- CARGANDO -->
     <div v-if="cargando" class="loading-state">
@@ -36,7 +30,7 @@
       <!-- INDICADORES -->
       <section class="summary-grid">
 
-        <article class="summary-card total-card">
+        <article class="summary-card">
           <span class="summary-icon">◈</span>
           <div>
             <span class="summary-label">Evaluaciones realizadas</span>
@@ -76,6 +70,7 @@
 
       <!-- DISTRIBUCIÓN DE RIESGOS -->
       <section class="risk-level-section">
+
         <div class="section-heading">
           <div>
             <h2>Distribución de riesgos</h2>
@@ -84,7 +79,6 @@
         </div>
 
         <div class="level-grid">
-
           <article
             v-for="nivel in niveles"
             :key="nivel.key"
@@ -98,14 +92,14 @@
               <small>Riesgos identificados</small>
             </div>
           </article>
-
         </div>
+
       </section>
 
       <!-- EVALUACIONES -->
       <section class="evaluation-section">
 
-        <div class="section-heading evaluation-heading">
+        <div class="section-heading">
           <div>
             <h2>Evaluaciones de CLARA IA</h2>
             <p>Historial de análisis realizados y guardados en PostgreSQL.</p>
@@ -118,6 +112,7 @@
 
         <!-- FILTROS -->
         <div class="filters">
+
           <label class="search-box">
             <span>⌕</span>
             <input
@@ -134,9 +129,10 @@
             <option value="medio">Medio</option>
             <option value="bajo">Bajo</option>
           </select>
+
         </div>
 
-        <!-- LISTA -->
+        <!-- LISTA DE EVALUACIONES -->
         <div v-if="evaluacionesFiltradas.length" class="evaluation-list">
 
           <article
@@ -145,6 +141,7 @@
             class="evaluation-card"
           >
 
+            <!-- INFORMACIÓN DEL ACTIVO -->
             <div class="evaluation-top">
 
               <div class="asset-information">
@@ -156,7 +153,7 @@
 
                   <p>
                     {{ evaluacion.tipo_activo || 'Tipo no especificado' }}
-                    <span>·</span>
+                    ·
                     {{ evaluacion.area || 'Área no especificada' }}
                   </p>
                 </div>
@@ -164,7 +161,8 @@
 
               <div class="evaluation-meta">
                 <span class="completed-badge">
-                  <span></span> {{ evaluacion.estado || 'Completado' }}
+                  <span></span>
+                  {{ evaluacion.estado || 'Completado' }}
                 </span>
 
                 <span class="evaluation-date">
@@ -174,6 +172,7 @@
 
             </div>
 
+            <!-- DATOS GENERALES -->
             <div class="evaluation-details">
 
               <div>
@@ -203,6 +202,149 @@
 
             </div>
 
+            <!-- ================================= -->
+            <!-- MATRIZ DE PROBABILIDAD E IMPACTO -->
+            <!-- ================================= -->
+
+            <div v-if="evaluacion.escenarios.length" class="matrix-section">
+
+              <div class="matrix-heading">
+                <div>
+                  <h4>Matriz de probabilidad e impacto</h4>
+                  <p>
+                    Ubicación de los escenarios según su probabilidad de ocurrencia
+                    y el impacto que podrían generar.
+                  </p>
+                </div>
+
+                <span class="matrix-method">ISO 27005</span>
+              </div>
+
+              <div class="matrix-content">
+
+                <div class="matrix-y-label">
+                  PROBABILIDAD
+                </div>
+
+                <div class="matrix-table-container">
+
+                  <table class="risk-matrix">
+
+                    <thead>
+                      <tr>
+                        <th class="matrix-corner">
+                          P / I
+                        </th>
+
+                        <th v-for="impacto in [1, 2, 3, 4, 5]" :key="impacto">
+                          <strong>{{ impacto }}</strong>
+                          <small>{{ nombreImpacto(impacto) }}</small>
+                        </th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+
+                      <tr v-for="probabilidad in [5, 4, 3, 2, 1]" :key="probabilidad">
+
+                        <th class="probability-header">
+                          <strong>{{ probabilidad }}</strong>
+                          <small>{{ nombreProbabilidad(probabilidad) }}</small>
+                        </th>
+
+                        <td
+                          v-for="impacto in [1, 2, 3, 4, 5]"
+                          :key="`${probabilidad}-${impacto}`"
+                          :class="claseCelda(probabilidad, impacto)"
+                        >
+
+                          <div class="matrix-cell-content">
+
+                            <strong class="matrix-score">
+                              {{ probabilidad * impacto }}
+                            </strong>
+
+                            <div class="matrix-markers">
+
+                              <span
+                                v-for="item in escenariosEnCelda(
+                                  evaluacion,
+                                  probabilidad,
+                                  impacto
+                                )"
+                                :key="item.index"
+                                class="matrix-marker"
+                                :title="obtenerNombreEscenario(item.escenario)"
+                              >
+                                E{{ item.index + 1 }}
+                              </span>
+
+                            </div>
+
+                          </div>
+
+                        </td>
+
+                      </tr>
+
+                    </tbody>
+
+                  </table>
+
+                </div>
+
+              </div>
+
+              <!-- LEYENDA -->
+              <div class="matrix-legend">
+
+                <span class="legend-title">Nivel de riesgo:</span>
+
+                <span class="legend-item">
+                  <i class="legend-color risk-low"></i>
+                  Bajo (1–4)
+                </span>
+
+                <span class="legend-item">
+                  <i class="legend-color risk-medium"></i>
+                  Medio (5–9)
+                </span>
+
+                <span class="legend-item">
+                  <i class="legend-color risk-high"></i>
+                  Alto (10–16)
+                </span>
+
+                <span class="legend-item">
+                  <i class="legend-color risk-critical"></i>
+                  Crítico (17–25)
+                </span>
+
+              </div>
+
+              <div class="matrix-explanation">
+                <strong>¿Cómo se calcula?</strong>
+                <p>
+                  El resultado se obtiene multiplicando la probabilidad por el impacto.
+                  Por ejemplo, una probabilidad de 4 y un impacto de 5 producen
+                  un resultado de 20, que corresponde a un riesgo crítico según
+                  los rangos representados en esta matriz.
+                </p>
+              </div>
+
+              <!-- ESCENARIOS SIN VALORES NUMÉRICOS -->
+              <div
+                v-if="escenariosSinEscala(evaluacion).length"
+                class="matrix-warning"
+              >
+                <strong>Escenarios pendientes de ubicar:</strong>
+                {{ escenariosSinEscala(evaluacion).length }}
+                escenario(s) no tienen valores numéricos reconocibles de
+                probabilidad o impacto entre 1 y 5.
+              </div>
+
+            </div>
+
             <!-- ESCENARIOS DE RIESGO -->
             <div v-if="evaluacion.escenarios.length" class="analysis-block">
 
@@ -219,7 +361,10 @@
 
                 <div class="scenario-heading">
                   <div>
-                    <span class="scenario-number">ESCENARIO {{ index + 1 }}</span>
+                    <span class="scenario-number">
+                      ESCENARIO {{ index + 1 }}
+                    </span>
+
                     <h5>{{ obtenerNombreEscenario(escenario) }}</h5>
                   </div>
 
@@ -239,29 +384,128 @@
 
                   <div>
                     <span>Amenaza</span>
-                    <p>{{ mostrarCampo(escenario, ['amenaza', 'amenaza_principal', 'amenaza_identificada']) }}</p>
+                    <p>
+                      {{ mostrarCampo(escenario, [
+                        'amenaza',
+                        'amenaza_principal',
+                        'amenaza_identificada'
+                      ]) }}
+                    </p>
                   </div>
 
                   <div>
                     <span>Vulnerabilidad</span>
-                    <p>{{ mostrarCampo(escenario, ['vulnerabilidad', 'vulnerabilidad_principal', 'debilidad']) }}</p>
+                    <p>
+                      {{ mostrarCampo(escenario, [
+                        'vulnerabilidad',
+                        'vulnerabilidad_principal',
+                        'debilidad'
+                      ]) }}
+                    </p>
                   </div>
 
                   <div>
                     <span>Probabilidad</span>
-                    <p>{{ mostrarCampo(escenario, ['probabilidad', 'nivel_probabilidad']) }}</p>
+                    <p>
+                      {{ mostrarCampo(escenario, [
+                        'probabilidad',
+                        'nivel_probabilidad'
+                      ]) }}
+                      <small v-if="obtenerEscala(escenario.probabilidad)">
+                        (Escala: {{ obtenerEscala(escenario.probabilidad) }}/5)
+                      </small>
+                    </p>
                   </div>
 
                   <div>
                     <span>Impacto</span>
-                    <p>{{ mostrarCampo(escenario, ['impacto', 'nivel_impacto']) }}</p>
+                    <p>
+                      {{ mostrarCampo(escenario, [
+                        'impacto',
+                        'nivel_impacto'
+                      ]) }}
+                      <small v-if="obtenerEscala(escenario.impacto)">
+                        (Escala: {{ obtenerEscala(escenario.impacto) }}/5)
+                      </small>
+                    </p>
+                  </div>
+
+                  <div>
+                    <span>Resultado de riesgo</span>
+                    <p>
+                      {{ calcularResultado(escenario) !== null
+                        ? `${calcularResultado(escenario)} / 25`
+                        : 'No disponible'
+                      }}
+                    </p>
                   </div>
 
                   <div class="scenario-consequence">
                     <span>Consecuencia</span>
-                    <p>{{ mostrarCampo(escenario, ['consecuencia', 'consecuencias', 'efecto', 'descripcion_consecuencia']) }}</p>
+                    <p>
+                      {{ mostrarCampo(escenario, [
+                        'consecuencia',
+                        'consecuencias',
+                        'efecto',
+                        'descripcion_consecuencia'
+                      ]) }}
+                    </p>
                   </div>
 
+                </div>
+
+                <!-- IMPACTO CIA DEL ESCENARIO -->
+                <div
+                  v-if="escenario.impacto_cia"
+                  class="scenario-cia"
+                >
+                  <span>Impacto CIA del escenario</span>
+
+                  <div class="scenario-cia-values">
+                    <small>
+                      Confidencialidad:
+                      <strong>
+                        {{ obtenerTexto(escenario.impacto_cia.confidencialidad) }}
+                      </strong>
+                    </small>
+
+                    <small>
+                      Integridad:
+                      <strong>
+                        {{ obtenerTexto(escenario.impacto_cia.integridad) }}
+                      </strong>
+                    </small>
+
+                    <small>
+                      Disponibilidad:
+                      <strong>
+                        {{ obtenerTexto(escenario.impacto_cia.disponibilidad) }}
+                      </strong>
+                    </small>
+                  </div>
+                </div>
+
+                <!-- UBICACIÓN EN MATRIZ -->
+                <div
+                  v-if="calcularResultado(escenario) !== null"
+                  class="scenario-result"
+                >
+                  <span>Ubicación en la matriz:</span>
+
+                  <strong>
+                    Probabilidad {{ obtenerEscala(escenario.probabilidad) }}
+                    ×
+                    Impacto {{ obtenerEscala(escenario.impacto) }}
+                    =
+                    {{ calcularResultado(escenario) }}
+                  </strong>
+
+                  <span
+                    class="risk-badge"
+                    :class="`risk-${nivelPorResultado(calcularResultado(escenario))}`"
+                  >
+                    {{ nombreNivelPorResultado(calcularResultado(escenario)) }}
+                  </span>
                 </div>
 
               </article>
@@ -279,13 +523,18 @@
                   </div>
 
                   <ul v-if="evaluacion.amenazas.length" class="analysis-list">
-                    <li v-for="(amenaza, index) in evaluacion.amenazas" :key="index">
+                    <li
+                      v-for="(amenaza, index) in evaluacion.amenazas"
+                      :key="index"
+                    >
                       <span class="list-dot threat-dot"></span>
                       {{ obtenerTexto(amenaza) }}
                     </li>
                   </ul>
 
-                  <p v-else class="not-available">No se registraron amenazas independientes.</p>
+                  <p v-else class="not-available">
+                    No se registraron amenazas independientes.
+                  </p>
                 </div>
 
                 <div>
@@ -294,21 +543,29 @@
                   </div>
 
                   <ul v-if="evaluacion.vulnerabilidades.length" class="analysis-list">
-                    <li v-for="(vulnerabilidad, index) in evaluacion.vulnerabilidades" :key="index">
+                    <li
+                      v-for="(vulnerabilidad, index) in evaluacion.vulnerabilidades"
+                      :key="index"
+                    >
                       <span class="list-dot vulnerability-dot"></span>
                       {{ obtenerTexto(vulnerabilidad) }}
                     </li>
                   </ul>
 
-                  <p v-else class="not-available">No se registraron vulnerabilidades independientes.</p>
+                  <p v-else class="not-available">
+                    No se registraron vulnerabilidades independientes.
+                  </p>
                 </div>
 
               </div>
 
             </div>
 
-            <!-- IMPACTO CIA -->
-            <div v-if="Object.keys(evaluacion.cia).length" class="analysis-block">
+            <!-- IMPACTO CIA GLOBAL -->
+            <div
+              v-if="tieneDatosCIA(evaluacion.cia)"
+              class="analysis-block"
+            >
 
               <div class="block-heading">
                 <h4>Impacto sobre la triada CIA</h4>
@@ -346,14 +603,20 @@
             </div>
 
             <!-- RECOMENDACIONES -->
-            <div v-if="evaluacion.recomendaciones.length" class="recommendation-block">
+            <div
+              v-if="evaluacion.recomendaciones.length"
+              class="recommendation-block"
+            >
 
               <div class="block-heading">
                 <h4>Recomendaciones de tratamiento de CLARA IA</h4>
               </div>
 
               <ul class="recommendation-list">
-                <li v-for="(recomendacion, index) in evaluacion.recomendaciones" :key="index">
+                <li
+                  v-for="(recomendacion, index) in evaluacion.recomendaciones"
+                  :key="index"
+                >
                   <span>✓</span>
                   {{ obtenerTexto(recomendacion) }}
                 </li>
@@ -362,14 +625,20 @@
             </div>
 
             <!-- INFORMACIÓN FALTANTE -->
-            <div v-if="evaluacion.informacionFaltante.length" class="missing-block">
+            <div
+              v-if="evaluacion.informacionFaltante.length"
+              class="missing-block"
+            >
 
               <div class="block-heading">
                 <h4>Información faltante detectada</h4>
               </div>
 
               <ul>
-                <li v-for="(dato, index) in evaluacion.informacionFaltante" :key="index">
+                <li
+                  v-for="(dato, index) in evaluacion.informacionFaltante"
+                  :key="index"
+                >
                   {{ obtenerTexto(dato) }}
                 </li>
               </ul>
@@ -378,16 +647,18 @@
 
             <!-- SIN RESULTADOS DETALLADOS -->
             <div
-              v-if="!evaluacion.escenarios.length &&
+              v-if="
+                !evaluacion.escenarios.length &&
                 !evaluacion.amenazas.length &&
                 !evaluacion.vulnerabilidades.length &&
-                !evaluacion.recomendaciones.length"
+                !evaluacion.recomendaciones.length
+              "
               class="not-available"
             >
               No se encontraron campos de análisis reconocibles en este resultado JSONB.
             </div>
 
-            <!-- DETALLE JSON ORIGINAL -->
+            <!-- JSON ORIGINAL -->
             <details class="raw-details">
               <summary>Consultar análisis completo de CLARA IA</summary>
               <pre>{{ JSON.stringify(evaluacion.analisis, null, 2) }}</pre>
@@ -451,7 +722,7 @@ const niveles = [
 ]
 
 // ============================================
-// TOKEN DE AUTENTICACIÓN
+// TOKEN
 // ============================================
 
 function obtenerToken() {
@@ -463,7 +734,7 @@ function obtenerToken() {
 }
 
 // ============================================
-// CONSULTAR EVALUACIONES EN POSTGRESQL
+// CONSULTAR EVALUACIONES
 // ============================================
 
 async function cargarEvaluaciones() {
@@ -492,6 +763,8 @@ async function cargarEvaluaciones() {
 
     const datos = await respuesta.json()
 
+    console.log('RESPUESTA DEL BACKEND:', datos)
+
     if (!respuesta.ok) {
       throw new Error(
         datos.mensaje ||
@@ -500,11 +773,23 @@ async function cargarEvaluaciones() {
       )
     }
 
-    evaluaciones.value = (datos.evaluaciones || []).map(
-      normalizarEvaluacion
+    if (!Array.isArray(datos.evaluaciones)) {
+      throw new Error(
+        'El servidor no devolvió la propiedad evaluaciones como un arreglo.'
+      )
+    }
+
+    evaluaciones.value = datos.evaluaciones.map(normalizarEvaluacion)
+
+    console.log('EVALUACIONES NORMALIZADAS:', evaluaciones.value)
+
+    console.log(
+      'TOTAL DE ESCENARIOS:',
+      todosLosEscenarios.value.length
     )
 
-    mensaje.value = `${evaluaciones.value.length} evaluaciones consultadas correctamente.`
+    mensaje.value =
+      `${evaluaciones.value.length} evaluaciones consultadas correctamente.`
 
   } catch (err) {
 
@@ -527,7 +812,16 @@ async function cargarEvaluaciones() {
 
 function normalizarEvaluacion(registro) {
 
-  const analisis = registro.analisis || {}
+  let analisis = registro.analisis || {}
+
+  if (typeof analisis === 'string') {
+    try {
+      analisis = JSON.parse(analisis)
+    } catch (error) {
+      console.error('Error interpretando el JSON:', error)
+      analisis = {}
+    }
+  }
 
   const amenazas = obtenerArray(analisis, [
     'amenazas',
@@ -542,6 +836,7 @@ function normalizarEvaluacion(registro) {
   ])
 
   const escenarios = obtenerArray(analisis, [
+    'escenarios_de_riesgo',
     'escenarios_riesgo',
     'riesgos_identificados',
     'riesgos',
@@ -549,6 +844,7 @@ function normalizarEvaluacion(registro) {
   ])
 
   const recomendaciones = obtenerArray(analisis, [
+    'recomendaciones_de_tratamiento',
     'recomendaciones',
     'recomendaciones_tratamiento',
     'tratamiento_recomendado',
@@ -564,15 +860,14 @@ function normalizarEvaluacion(registro) {
   ])
 
   const cia = obtenerObjeto(analisis, [
+    'impactos',
     'impacto_cia',
     'impactos_cia',
     'triada_cia',
-    'impactos',
     'cia'
   ])
 
   return {
-
     id: registro.id,
     activo_id: registro.activo_id,
 
@@ -608,13 +903,12 @@ function normalizarEvaluacion(registro) {
         'impacto_disponibilidad'
       ])
     }
-
   }
 
 }
 
 // ============================================
-// FUNCIONES PARA LEER JSONB
+// LEER JSONB
 // ============================================
 
 function obtenerArray(objeto, propiedades) {
@@ -623,12 +917,18 @@ function obtenerArray(objeto, propiedades) {
 
     const valor = objeto?.[propiedad]
 
-    if (Array.isArray(valor)) {
-      return valor
-    }
+    if (Array.isArray(valor)) return valor
 
     if (typeof valor === 'string' && valor.trim()) {
-      return [valor]
+      try {
+        const convertido = JSON.parse(valor)
+
+        if (Array.isArray(convertido)) return convertido
+
+        return [valor]
+      } catch {
+        return [valor]
+      }
     }
 
   }
@@ -647,6 +947,22 @@ function obtenerObjeto(objeto, propiedades) {
       return valor
     }
 
+    if (typeof valor === 'string' && valor.trim()) {
+      try {
+        const convertido = JSON.parse(valor)
+
+        if (
+          convertido &&
+          typeof convertido === 'object' &&
+          !Array.isArray(convertido)
+        ) {
+          return convertido
+        }
+      } catch {
+        // Continúa con la siguiente propiedad.
+      }
+    }
+
   }
 
   return {}
@@ -657,7 +973,10 @@ function buscarPropiedad(objeto, propiedades) {
 
   for (const propiedad of propiedades) {
 
-    if (objeto?.[propiedad] !== undefined) {
+    if (
+      objeto?.[propiedad] !== undefined &&
+      objeto?.[propiedad] !== null
+    ) {
       return objeto[propiedad]
     }
 
@@ -668,7 +987,7 @@ function buscarPropiedad(objeto, propiedades) {
 }
 
 // ============================================
-// EXTRAER TEXTO DE LOS RESULTADOS
+// EXTRAER TEXTO
 // ============================================
 
 function obtenerTexto(valor) {
@@ -678,7 +997,6 @@ function obtenerTexto(valor) {
   }
 
   if (typeof valor === 'object') {
-
     return (
       valor.descripcion ||
       valor.nombre ||
@@ -687,7 +1005,6 @@ function obtenerTexto(valor) {
       valor.nivel ||
       JSON.stringify(valor)
     )
-
   }
 
   return String(valor)
@@ -698,7 +1015,11 @@ function mostrarCampo(objeto, propiedades) {
 
   for (const propiedad of propiedades) {
 
-    if (objeto?.[propiedad] !== undefined) {
+    if (
+      objeto?.[propiedad] !== undefined &&
+      objeto?.[propiedad] !== null &&
+      objeto?.[propiedad] !== ''
+    ) {
       return obtenerTexto(objeto[propiedad])
     }
 
@@ -739,43 +1060,296 @@ function obtenerDescripcionEscenario(escenario) {
 
 function obtenerNivel(escenario) {
 
-  return (
+  const nivel =
     escenario.nivel_riesgo ||
     escenario.nivel ||
     escenario.clasificacion ||
-    escenario.prioridad ||
-    'No clasificado'
-  )
+    escenario.prioridad
+
+  return nivel !== undefined && nivel !== null
+    ? obtenerTexto(nivel)
+    : 'No clasificado'
 
 }
 
 function normalizarNivel(nivel) {
 
-  return String(nivel)
+  const texto = String(nivel || '')
     .toLocaleLowerCase('es')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .includes('crit')
-      ? 'critico'
-      : String(nivel)
-          .toLocaleLowerCase('es')
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .includes('alto')
-        ? 'alto'
-        : String(nivel)
-            .toLocaleLowerCase('es')
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .includes('medio')
-          ? 'medio'
-          : String(nivel)
-              .toLocaleLowerCase('es')
-              .normalize('NFD')
-              .replace(/[\u0300-\u036f]/g, '')
-              .includes('bajo')
-            ? 'bajo'
-            : 'sin-clasificar'
+    .trim()
+
+  if (texto.includes('crit')) return 'critico'
+  if (texto.includes('alto')) return 'alto'
+  if (texto.includes('medio')) return 'medio'
+  if (texto.includes('bajo')) return 'bajo'
+
+  return 'sin-clasificar'
+
+}
+
+// ============================================
+// MATRIZ DE RIESGOS
+// ============================================
+
+// Convierte los valores de probabilidad e impacto a una escala 1-5.
+// Acepta números, textos como "Alta" o "Muy alta",
+// y objetos que contengan valor, nivel o puntuacion.
+
+function obtenerEscala(valor) {
+
+  if (valor === null || valor === undefined || valor === '') {
+    return null
+  }
+
+  if (typeof valor === 'object') {
+
+    const posibleValor =
+      valor.valor ??
+      valor.nivel ??
+      valor.puntuacion ??
+      valor.valor_numerico ??
+      valor.calificacion
+
+    if (posibleValor !== undefined) {
+      return obtenerEscala(posibleValor)
+    }
+
+    return null
+
+  }
+
+  const numero = Number(valor)
+
+  if (Number.isFinite(numero) && numero >= 1 && numero <= 5) {
+    return Math.round(numero)
+  }
+
+  const texto = String(valor)
+    .toLocaleLowerCase('es')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+
+  // PROBABILIDAD
+  if (
+    texto.includes('muy baja') ||
+    texto.includes('muy_baja')
+  ) return 1
+
+  if (texto === 'baja' || texto.includes('bajo')) return 2
+
+  if (
+    texto.includes('moderada') ||
+    texto.includes('media') ||
+    texto === 'medio'
+  ) return 3
+
+  if (texto.includes('muy alta')) return 5
+
+  if (
+    texto.includes('alta') ||
+    texto.includes('alto')
+  ) return 4
+
+  // IMPACTO
+  if (
+    texto.includes('insignificante') ||
+    texto.includes('muy bajo')
+  ) return 1
+
+  if (
+    texto.includes('menor') ||
+    texto.includes('bajo')
+  ) return 2
+
+  if (
+    texto.includes('moderado') ||
+    texto.includes('medio')
+  ) return 3
+
+  if (
+    texto.includes('mayor') ||
+    texto.includes('alto')
+  ) return 4
+
+  if (
+    texto.includes('critico') ||
+    texto.includes('crítico') ||
+    texto.includes('muy alto')
+  ) return 5
+
+  // Por si llega "4 - Alta" o "3 (Media)".
+  const coincidencia = texto.match(/\b([1-5])\b/)
+
+  if (coincidencia) {
+    return Number(coincidencia[1])
+  }
+
+  return null
+
+}
+
+// Obtiene probabilidad e impacto de un escenario.
+
+function obtenerProbabilidad(escenario) {
+
+  return obtenerEscala(
+    escenario.probabilidad ??
+    escenario.nivel_probabilidad
+  )
+
+}
+
+function obtenerImpacto(escenario) {
+
+  return obtenerEscala(
+    escenario.impacto ??
+    escenario.nivel_impacto
+  )
+
+}
+
+// Calcula el resultado de la matriz.
+
+function calcularResultado(escenario) {
+
+  const probabilidad = obtenerProbabilidad(escenario)
+  const impacto = obtenerImpacto(escenario)
+
+  if (probabilidad === null || impacto === null) {
+    return null
+  }
+
+  return probabilidad * impacto
+
+}
+
+// Clasificación utilizada por los colores de la matriz.
+
+function nivelPorResultado(resultado) {
+
+  if (resultado === null || resultado === undefined) {
+    return 'sin-clasificar'
+  }
+
+  if (resultado >= 17) return 'critico'
+  if (resultado >= 10) return 'alto'
+  if (resultado >= 5) return 'medio'
+
+  return 'bajo'
+
+}
+
+function nombreNivelPorResultado(resultado) {
+
+  const nivel = nivelPorResultado(resultado)
+
+  const nombres = {
+    critico: 'Crítico',
+    alto: 'Alto',
+    medio: 'Medio',
+    bajo: 'Bajo'
+  }
+
+  return nombres[nivel] || 'No clasificado'
+
+}
+
+// Devuelve los escenarios que corresponden a cada casilla.
+
+function escenariosEnCelda(evaluacion, probabilidad, impacto) {
+
+  return evaluacion.escenarios
+    .map((escenario, index) => ({
+      escenario,
+      index
+    }))
+    .filter(item => {
+
+      return (
+        obtenerProbabilidad(item.escenario) === probabilidad &&
+        obtenerImpacto(item.escenario) === impacto
+      )
+
+    })
+
+}
+
+// Comprueba cuáles escenarios no tienen valores de escala válidos.
+
+function escenariosSinEscala(evaluacion) {
+
+  return evaluacion.escenarios.filter(escenario => {
+
+    return (
+      obtenerProbabilidad(escenario) === null ||
+      obtenerImpacto(escenario) === null
+    )
+
+  })
+
+}
+
+// Asigna la clase visual a cada casilla.
+
+function claseCelda(probabilidad, impacto) {
+
+  const resultado = probabilidad * impacto
+
+  return `matrix-${nivelPorResultado(resultado)}`
+
+}
+
+// Nombres de los ejes.
+
+function nombreProbabilidad(valor) {
+
+  const nombres = {
+    1: 'Muy baja',
+    2: 'Baja',
+    3: 'Media',
+    4: 'Alta',
+    5: 'Muy alta'
+  }
+
+  return nombres[valor]
+
+}
+
+function nombreImpacto(valor) {
+
+  const nombres = {
+    1: 'Insignificante',
+    2: 'Menor',
+    3: 'Moderado',
+    4: 'Mayor',
+    5: 'Crítico'
+  }
+
+  return nombres[valor]
+
+}
+
+// ============================================
+// IMPACTO CIA
+// ============================================
+
+function tieneDatosCIA(cia) {
+
+  if (!cia) return false
+
+  return (
+    cia.confidencialidad !== null &&
+    cia.confidencialidad !== undefined
+  ) || (
+    cia.integridad !== null &&
+    cia.integridad !== undefined
+  ) || (
+    cia.disponibilidad !== null &&
+    cia.disponibilidad !== undefined
+  )
 
 }
 
@@ -804,14 +1378,18 @@ const activosEvaluados = computed(() =>
 )
 
 const todosLosEscenarios = computed(() =>
-  evaluaciones.value.flatMap(evaluacion => evaluacion.escenarios)
+  evaluaciones.value.flatMap(
+    evaluacion => evaluacion.escenarios || []
+  )
 )
 
 function conteoNivel(nivel) {
 
-  return todosLosEscenarios.value.filter(
-    escenario => normalizarNivel(obtenerNivel(escenario)) === nivel
-  ).length
+  return todosLosEscenarios.value.filter(escenario => {
+
+    return normalizarNivel(obtenerNivel(escenario)) === nivel
+
+  }).length
 
 }
 
@@ -849,7 +1427,7 @@ const evaluacionesFiltradas = computed(() => {
 })
 
 // ============================================
-// FORMATEAR FECHAS
+// FECHAS
 // ============================================
 
 function formatearFecha(fecha) {
@@ -984,7 +1562,7 @@ onMounted(() => {
   color: #28754d;
 }
 
-/* CARGA */
+/* CARGANDO */
 
 .loading-state {
   padding: 75px 20px;
@@ -1079,7 +1657,7 @@ onMounted(() => {
   font-size: 9px;
 }
 
-/* DISTRIBUCIÓN */
+/* SECCIONES */
 
 .risk-level-section,
 .evaluation-section {
@@ -1100,6 +1678,8 @@ onMounted(() => {
   color: #263b30;
   font-size: 17px;
 }
+
+/* DISTRIBUCIÓN */
 
 .level-grid {
   display: grid;
@@ -1147,7 +1727,7 @@ onMounted(() => {
   font-size: 9px;
 }
 
-/* EVALUACIONES */
+/* FILTROS */
 
 .results-count {
   padding: 7px 11px;
@@ -1198,6 +1778,8 @@ onMounted(() => {
   color: #526158;
   font-size: 11px;
 }
+
+/* EVALUACIONES */
 
 .evaluation-card {
   margin-bottom: 17px;
@@ -1283,8 +1865,6 @@ onMounted(() => {
   font-size: 10px;
 }
 
-/* DATOS GENERALES */
-
 .evaluation-details {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1310,7 +1890,255 @@ onMounted(() => {
   overflow-wrap: anywhere;
 }
 
-/* BLOQUES DE ANÁLISIS */
+/* ========================================= */
+/* MATRIZ DE PROBABILIDAD E IMPACTO          */
+/* ========================================= */
+
+.matrix-section {
+  padding: 21px 0;
+  border-bottom: 1px solid #edf1ee;
+}
+
+.matrix-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 15px;
+  margin-bottom: 20px;
+}
+
+.matrix-heading h4 {
+  margin: 0 0 6px;
+  color: #34483b;
+  font-size: 14px;
+}
+
+.matrix-heading p {
+  margin: 0;
+  color: #89958e;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.matrix-method {
+  padding: 6px 10px;
+  border-radius: 20px;
+  background: #eaf5ee;
+  color: #16875e;
+  font-size: 9px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.matrix-content {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.matrix-y-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  color: #65746a;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.matrix-table-container {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.risk-matrix {
+  width: 100%;
+  min-width: 480px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 4px;
+}
+
+.risk-matrix th {
+  padding: 8px 4px;
+  text-align: center;
+}
+
+.risk-matrix thead th {
+  color: #526158;
+  background: #f5f8f6;
+  border-radius: 6px;
+}
+
+.risk-matrix th strong {
+  display: block;
+  font-size: 14px;
+}
+
+.risk-matrix th small {
+  display: block;
+  margin-top: 4px;
+  color: #718078;
+  font-size: 8px;
+  font-weight: 500;
+}
+
+.matrix-corner {
+  color: #16875e !important;
+  font-size: 10px;
+}
+
+.probability-header {
+  width: 90px;
+  background: #f5f8f6;
+  border-radius: 6px;
+}
+
+.risk-matrix td {
+  height: 67px;
+  padding: 5px;
+  border-radius: 6px;
+  text-align: center;
+  vertical-align: middle;
+  border: 1px solid rgba(0,0,0,.035);
+}
+
+.matrix-low {
+  background: #dff2e5;
+  color: #246b45;
+}
+
+.matrix-medium {
+  background: #fff2c9;
+  color: #8a6815;
+}
+
+.matrix-high {
+  background: #ffe0c2;
+  color: #a85419;
+}
+
+.matrix-critical {
+  background: #f8d4d4;
+  color: #a52d2d;
+}
+
+.matrix-cell-content {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.matrix-score {
+  font-size: 12px;
+  opacity: .75;
+}
+
+.matrix-markers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+}
+
+.matrix-marker {
+  display: inline-flex;
+  min-width: 22px;
+  height: 19px;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: rgba(255,255,255,.7);
+  color: #293b30;
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.matrix-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 13px;
+  margin-top: 16px;
+}
+
+.legend-title {
+  color: #526158;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #718078;
+  font-size: 9px;
+}
+
+.legend-color {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.legend-color.risk-low {
+  background: #319a6e;
+}
+
+.legend-color.risk-medium {
+  background: #d0a52e;
+}
+
+.legend-color.risk-high {
+  background: #df8536;
+}
+
+.legend-color.risk-critical {
+  background: #c94d4d;
+}
+
+.matrix-explanation {
+  margin-top: 17px;
+  padding: 13px;
+  border: 1px solid #e4ece6;
+  border-radius: 8px;
+  background: #f8fbf8;
+}
+
+.matrix-explanation strong {
+  color: #34483b;
+  font-size: 10px;
+}
+
+.matrix-explanation p {
+  margin: 6px 0 0;
+  color: #718078;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.matrix-warning {
+  margin-top: 12px;
+  padding: 11px;
+  border: 1px solid #f0dfb9;
+  border-radius: 7px;
+  background: #fffbf1;
+  color: #92712c;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+/* ========================================= */
+/* ESCENARIOS                                */
+/* ========================================= */
 
 .analysis-block {
   padding: 18px 0;
@@ -1431,8 +2259,61 @@ onMounted(() => {
   overflow-wrap: anywhere;
 }
 
+.scenario-grid p small {
+  color: #16875e;
+  font-size: 9px;
+}
+
 .scenario-consequence {
   grid-column: 1 / -1;
+}
+
+.scenario-cia {
+  margin-top: 12px;
+  padding: 11px;
+  border: 1px solid #e1eee6;
+  border-radius: 7px;
+  background: #f5faf6;
+}
+
+.scenario-cia > span {
+  display: block;
+  margin-bottom: 8px;
+  color: #16875e;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.scenario-cia-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.scenario-cia-values small {
+  color: #64756a;
+  font-size: 9px;
+}
+
+.scenario-cia-values strong {
+  color: #34483b;
+}
+
+.scenario-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 7px;
+  background: #f0f6f2;
+  color: #64756a;
+  font-size: 9px;
+}
+
+.scenario-result strong {
+  color: #34483b;
 }
 
 /* AMENAZAS Y VULNERABILIDADES */
@@ -1471,8 +2352,13 @@ onMounted(() => {
   border-radius: 50%;
 }
 
-.threat-dot { background: #df8536; }
-.vulnerability-dot { background: #c5a23d; }
+.threat-dot {
+  background: #df8536;
+}
+
+.vulnerability-dot {
+  background: #c5a23d;
+}
 
 /* CIA */
 
@@ -1566,7 +2452,7 @@ onMounted(() => {
   line-height: 1.6;
 }
 
-/* JSON COMPLETO */
+/* JSON */
 
 .raw-details {
   margin-top: 16px;
@@ -1630,6 +2516,7 @@ onMounted(() => {
 /* RESPONSIVE */
 
 @media (max-width: 1000px) {
+
   .summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1637,9 +2524,11 @@ onMounted(() => {
   .evaluation-details {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
 }
 
 @media (max-width: 700px) {
+
   .risks-page {
     padding: 22px 16px;
   }
@@ -1691,9 +2580,15 @@ onMounted(() => {
   .filters select {
     width: 100%;
   }
+
+  .matrix-heading {
+    flex-direction: column;
+  }
+
 }
 
 @media (max-width: 430px) {
+
   .summary-grid {
     grid-template-columns: 1fr;
   }
@@ -1709,6 +2604,11 @@ onMounted(() => {
   .evaluation-details {
     grid-template-columns: 1fr 1fr;
   }
+
+  .matrix-legend {
+    gap: 9px;
+  }
+
 }
 
 </style>
