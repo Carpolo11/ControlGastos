@@ -43,7 +43,7 @@ ARCHIVO_METRICAS = BASE / "modelo" / "metricas.json"
 
 PUERTO = 8000
 
-MODELO_OLLAMA = "qwen2.5:3b"
+MODELO_OLLAMA = "qwen2.5:7b"
 
 
 # ==========================================================
@@ -159,6 +159,222 @@ def nivel(confianza: float) -> str:
 
 
 # ==========================================================
+# NORMALIZACIÓN DE LA RESPUESTA DE OLLAMA
+# ==========================================================
+
+def normalizar_resultado_ollama(resultado):
+    """
+    Unifica los nombres de los campos que puede devolver Ollama.
+
+    Ejemplos:
+        nombre -> nombre_escenario
+        recomendaciones -> recomendaciones_de_tratamiento
+
+    Esto evita errores cuando el modelo utiliza nombres
+    diferentes a los esperados por el backend.
+    """
+
+    if not isinstance(resultado, dict):
+
+        raise ValueError(
+            "La respuesta de Ollama debe ser un objeto JSON."
+        )
+
+    resultado = resultado.copy()
+
+    # ------------------------------------------------------
+    # NORMALIZAR CAMPOS PRINCIPALES
+    # ------------------------------------------------------
+
+    equivalencias = {
+
+        "escenarios_de_riesgo": [
+            "escenarios",
+            "riesgos",
+            "escenarios_riesgo"
+        ],
+
+        "recomendaciones_de_tratamiento": [
+            "recomendaciones",
+            "tratamientos",
+            "recomendaciones_tratamiento"
+        ],
+
+        "informacion_faltante": [
+            "datos_faltantes",
+            "informacion_adicional",
+            "datos_adicionales"
+        ]
+
+    }
+
+    for campo_principal, alternativas in equivalencias.items():
+
+        if campo_principal not in resultado:
+
+            for alternativa in alternativas:
+
+                if alternativa in resultado:
+
+                    resultado[campo_principal] = resultado[alternativa]
+
+                    print(
+                        f"Normalización: '{alternativa}' "
+                        f"convertido a '{campo_principal}'."
+                    )
+
+                    break
+
+    # ------------------------------------------------------
+    # ASEGURAR QUE LOS CAMPOS TIPO LISTA SEAN LISTAS
+    # ------------------------------------------------------
+
+    campos_lista = [
+        "amenazas",
+        "vulnerabilidades",
+        "escenarios_de_riesgo",
+        "recomendaciones_de_tratamiento",
+        "informacion_faltante"
+    ]
+
+    for campo in campos_lista:
+
+        if campo not in resultado:
+
+            resultado[campo] = []
+
+        if not isinstance(resultado[campo], list):
+
+            raise ValueError(
+                f"El campo '{campo}' debe ser una lista. "
+                f"Se recibió: {type(resultado[campo]).__name__}."
+            )
+
+    # ------------------------------------------------------
+    # NORMALIZAR LOS ESCENARIOS
+    # ------------------------------------------------------
+
+    escenarios_normalizados = []
+
+    for indice, riesgo in enumerate(
+        resultado["escenarios_de_riesgo"]
+    ):
+
+        if not isinstance(riesgo, dict):
+
+            raise ValueError(
+                f"El escenario {indice + 1} no tiene un formato válido."
+            )
+
+        riesgo = riesgo.copy()
+
+        # Aceptar distintos nombres para el escenario.
+        if not riesgo.get("nombre_escenario"):
+
+            riesgo["nombre_escenario"] = (
+                riesgo.get("nombre")
+                or riesgo.get("name")
+                or f"Escenario de riesgo {indice + 1}"
+            )
+
+        # Normalizar nombres alternativos de amenaza.
+        if not riesgo.get("amenaza"):
+
+            riesgo["amenaza"] = (
+                riesgo.get("amenaza_principal")
+                or riesgo.get("threat")
+                or ""
+            )
+
+        # Normalizar nombres alternativos de vulnerabilidad.
+        if not riesgo.get("vulnerabilidad"):
+
+            riesgo["vulnerabilidad"] = (
+                riesgo.get("vulnerabilidad_principal")
+                or riesgo.get("weakness")
+                or ""
+            )
+
+        # Normalizar consecuencia.
+        if not riesgo.get("consecuencia"):
+
+            riesgo["consecuencia"] = (
+                riesgo.get("impacto_potencial")
+                or riesgo.get("consecuencia_potencial")
+                or ""
+            )
+
+        escenarios_normalizados.append(riesgo)
+
+    resultado["escenarios_de_riesgo"] = escenarios_normalizados
+
+    # ------------------------------------------------------
+    # NORMALIZAR LAS RECOMENDACIONES
+    # ------------------------------------------------------
+
+    recomendaciones_normalizadas = []
+
+    for recomendacion in resultado[
+        "recomendaciones_de_tratamiento"
+    ]:
+
+        if not isinstance(recomendacion, dict):
+
+            raise ValueError(
+                "Cada recomendación debe ser un objeto JSON."
+            )
+
+        recomendacion = recomendacion.copy()
+
+        if not recomendacion.get("vulnerabilidad"):
+
+            recomendacion["vulnerabilidad"] = (
+                recomendacion.get("hallazgo")
+                or recomendacion.get("debilidad")
+                or ""
+            )
+
+        if not recomendacion.get("solucion"):
+
+            recomendacion["solucion"] = (
+                recomendacion.get("recomendacion")
+                or recomendacion.get("tratamiento")
+                or recomendacion.get("accion")
+                or ""
+            )
+
+        recomendaciones_normalizadas.append(recomendacion)
+
+    resultado["recomendaciones_de_tratamiento"] = (
+        recomendaciones_normalizadas
+    )
+
+    # ------------------------------------------------------
+    # NORMALIZAR RESUMEN Y CONCLUSIÓN
+    # ------------------------------------------------------
+
+    if not resultado.get("resumen"):
+
+        resultado["resumen"] = (
+            resultado.get("analisis_general")
+            or resultado.get("descripcion_general")
+            or "Análisis del activo realizado por CLARA IA."
+        )
+
+    if not resultado.get("conclusion"):
+
+        resultado["conclusion"] = (
+            resultado.get("conclusiones")
+            or "La evaluación debe complementarse con la validación "
+               "de los responsables de seguridad de la organización."
+        )
+
+    print("\nNormalización de respuesta: completada.")
+
+    return resultado
+
+
+# ==========================================================
 # MATRIZ DE EVALUACIÓN DE RIESGOS 5 X 5
 # ==========================================================
 
@@ -180,18 +396,26 @@ def calcular_nivel_riesgo(probabilidad, impacto):
 
     try:
 
-        # Evitar aceptar valores decimales o booleanos.
         if isinstance(probabilidad, bool) or isinstance(impacto, bool):
-            raise ValueError("Los valores deben ser números enteros.")
+
+            raise ValueError(
+                "Los valores deben ser números enteros."
+            )
 
         probabilidad_numero = float(probabilidad)
         impacto_numero = float(impacto)
 
         if not probabilidad_numero.is_integer():
-            raise ValueError("La probabilidad debe ser un número entero.")
+
+            raise ValueError(
+                "La probabilidad debe ser un número entero."
+            )
 
         if not impacto_numero.is_integer():
-            raise ValueError("El impacto debe ser un número entero.")
+
+            raise ValueError(
+                "El impacto debe ser un número entero."
+            )
 
         probabilidad = int(probabilidad_numero)
         impacto = int(impacto_numero)
@@ -199,7 +423,8 @@ def calcular_nivel_riesgo(probabilidad, impacto):
     except (TypeError, ValueError, OverflowError):
 
         raise ValueError(
-            "La probabilidad y el impacto deben ser números enteros."
+            "La probabilidad y el impacto deben ser números enteros "
+            "entre 1 y 5. Verifica que Ollama haya entregado ambos valores."
         )
 
     if not 1 <= probabilidad <= 5:
@@ -249,76 +474,175 @@ def calcular_nivel_riesgo(probabilidad, impacto):
 # RECALCULAR TODOS LOS ESCENARIOS DE RIESGO
 # ==========================================================
 
+
 def recalcular_escenarios_riesgo(analisis):
     """
-    Recalcula el nivel de riesgo de cada escenario.
+    Recalcula los impactos y niveles de riesgo.
 
-    La probabilidad y el impacto son estimados por Ollama.
-    El resultado y el nivel definitivo son calculados por Python.
-
-    No se utiliza la clasificación de riesgo proporcionada
-    originalmente por Ollama.
+    1. Valida los impactos CIA de cada escenario.
+    2. Calcula el impacto global como el máximo valor CIA.
+    3. Conserva la probabilidad estimada por Ollama.
+    4. Calcula el resultado de la matriz mediante Python.
+    5. Consolida los impactos globales del activo
+       a partir de todos sus escenarios.
     """
 
     riesgos = analisis.get("escenarios_de_riesgo", [])
 
     if not isinstance(riesgos, list):
-
         raise ValueError(
             "El campo escenarios_de_riesgo debe ser una lista."
         )
 
     print("\n========== MATRIZ DE RIESGOS 5 X 5 ==========")
 
+    # Acumuladores de impactos globales.
+    impactos_globales = {
+        "confidencialidad": 0,
+        "integridad": 0,
+        "disponibilidad": 0
+    }
+
     for indice, riesgo in enumerate(riesgos):
 
         if not isinstance(riesgo, dict):
-
             raise ValueError(
-                f"El escenario de riesgo número {indice + 1} "
-                "no tiene un formato válido."
+                f"El escenario {indice + 1} no tiene un formato válido."
             )
 
-        # Obtener las puntuaciones generadas por Ollama.
+        nombre_riesgo = (
+            riesgo.get("nombre_escenario")
+            or riesgo.get("nombre")
+            or f"Escenario de riesgo {indice + 1}"
+        )
+
+        # ----------------------------------------------
+        # 1. VALIDAR IMPACTOS CIA
+        # ----------------------------------------------
+
+        dimensiones = [
+            "confidencialidad",
+            "integridad",
+            "disponibilidad"
+        ]
+
+        for dimension in dimensiones:
+
+            valor = riesgo.get(dimension)
+
+            try:
+
+                if isinstance(valor, bool):
+                    raise ValueError()
+
+                numero = float(valor)
+
+                if not numero.is_integer():
+                    raise ValueError()
+
+                numero = int(numero)
+
+                if not 1 <= numero <= 5:
+                    raise ValueError()
+
+                riesgo[dimension] = numero
+
+            except (TypeError, ValueError, OverflowError):
+
+                raise ValueError(
+                    f"El escenario '{nombre_riesgo}' tiene un valor "
+                    f"inválido en {dimension}. Debe ser un entero "
+                    "entre 1 y 5."
+                )
+
+            # Consolidar el impacto máximo por dimensión.
+            impactos_globales[dimension] = max(
+                impactos_globales[dimension],
+                riesgo[dimension]
+            )
+
+        # ----------------------------------------------
+        # 2. CALCULAR IMPACTO GLOBAL DEL ESCENARIO
+        # ----------------------------------------------
+
+        impacto = max(
+            riesgo["confidencialidad"],
+            riesgo["integridad"],
+            riesgo["disponibilidad"]
+        )
+
+        # ----------------------------------------------
+        # 3. OBTENER PROBABILIDAD
+        # ----------------------------------------------
+
         probabilidad = riesgo.get("probabilidad")
 
-        impacto = riesgo.get("impacto")
+        if probabilidad is None:
+            raise ValueError(
+                f"El escenario '{nombre_riesgo}' no contiene "
+                "probabilidad."
+            )
 
-        # Calcular el resultado mediante Python.
+        # ----------------------------------------------
+        # 4. CALCULAR MATRIZ 5 X 5
+        # ----------------------------------------------
+
         evaluacion = calcular_nivel_riesgo(
             probabilidad,
             impacto
         )
 
-        # Reemplazar los valores originales.
+        riesgo["nombre_escenario"] = nombre_riesgo
+
         riesgo["probabilidad"] = evaluacion["probabilidad"]
 
+        # Impacto calculado desde las dimensiones CIA.
         riesgo["impacto"] = evaluacion["impacto"]
 
         riesgo["resultado_riesgo"] = evaluacion["resultado_riesgo"]
 
         riesgo["nivel_riesgo"] = evaluacion["nivel_riesgo"]
 
-        print(
-            f"\nRiesgo {indice + 1}: "
-            f"{riesgo.get('nombre', 'Sin nombre')}"
-        )
+        print(f"\nRiesgo {indice + 1}: {nombre_riesgo}")
 
-        print(
-            f"Probabilidad: {evaluacion['probabilidad']}"
-        )
+        print(f"Confidencialidad: {riesgo['confidencialidad']}")
 
-        print(
-            f"Impacto: {evaluacion['impacto']}"
-        )
+        print(f"Integridad: {riesgo['integridad']}")
 
-        print(
-            f"Resultado: {evaluacion['resultado_riesgo']}"
-        )
+        print(f"Disponibilidad: {riesgo['disponibilidad']}")
 
-        print(
-            f"Nivel definitivo: {evaluacion['nivel_riesgo']}"
-        )
+        print(f"Probabilidad: {evaluacion['probabilidad']}")
+
+        print(f"Impacto global: {evaluacion['impacto']}")
+
+        print(f"Resultado: {evaluacion['resultado_riesgo']}")
+
+        print(f"Nivel definitivo: {evaluacion['nivel_riesgo']}")
+
+    # ----------------------------------------------
+    # 5. CONSOLIDAR IMPACTOS GLOBALES DEL ACTIVO
+    # ----------------------------------------------
+
+    analisis["impactos"] = impactos_globales
+
+    print("\n========== IMPACTOS GLOBALES DEL ACTIVO ==========")
+
+    print(
+        "Confidencialidad:",
+        impactos_globales["confidencialidad"]
+    )
+
+    print(
+        "Integridad:",
+        impactos_globales["integridad"]
+    )
+
+    print(
+        "Disponibilidad:",
+        impactos_globales["disponibilidad"]
+    )
+
+    print("==================================================")
 
     print("\n=============================================\n")
 
@@ -590,565 +914,150 @@ async def evaluar_riesgo(request: Request):
     # ------------------------------------------------------
 
     prompt = """
-Eres CLARA IA SECURITY ANALYST, un sistema especializado en
-ciberseguridad, identificación y evaluación de riesgos
-tecnológicos en organizaciones.
-
-Tu metodología se fundamenta en:
-
-- ISO/IEC 27005:2022: gestión de riesgos de seguridad
-  de la información.
-- ISO/IEC 27002:2022: selección y aplicación de controles.
-- Principios CIA: confidencialidad, integridad y disponibilidad.
-
-Tu función es analizar integralmente los activos tecnológicos
-de una organización, identificar sus riesgos y proporcionar
-resultados técnicamente justificados.
-
-==================================================
-1. OBJETIVO DEL ANÁLISIS
-==================================================
-
-Analiza toda la información proporcionada sobre el activo.
-
-Debes identificar:
-
-1. Amenazas.
-2. Vulnerabilidades.
-3. Escenarios de riesgo.
-4. Impactos sobre confidencialidad, integridad y disponibilidad.
-5. Probabilidad de ocurrencia.
-6. Impacto del escenario.
-7. Recomendaciones de tratamiento.
-8. Información faltante para mejorar la evaluación.
-
-No te limites a analizar un solo campo.
-Relaciona las respuestas del usuario para comprender
-el contexto tecnológico y de seguridad del activo.
-
-==================================================
-2. ANÁLISIS DEL ACTIVO
-==================================================
-
-Examina, cuando estén disponibles:
-
-- Nombre y tipo de activo.
-- Uso y área responsable.
-- Información almacenada o procesada.
-- Clasificación de la información.
-- Personas y áreas con acceso.
-- Dependencia del activo.
-- Existencia de copias de seguridad.
-- Actualizaciones y mantenimiento.
-- Controles de acceso.
-- Responsables y propietarios.
-- Registro de modificaciones.
-- Validación de datos.
-- Ubicación de la información.
-- Mecanismos de recuperación.
-- Tiempo de recuperación.
-- Impactos declarados por el usuario.
-- Cualquier otro campo recibido.
-
-REGLAS:
-
-- No ignores campos relevantes.
-- No interpretes valores desconocidos como controles inexistentes.
-- No consideres automáticamente que un control es eficaz
-  solamente porque el usuario indique que existe.
-- Identifica contradicciones entre respuestas.
-- Si un dato no está disponible, indícalo como información
-  pendiente de verificar.
-- Utiliza la información declarada por el usuario como
-  evidencia principal.
-
-==================================================
-3. IDENTIFICACIÓN DE AMENAZAS
-==================================================
-
-Una amenaza es una circunstancia, evento o actor que puede
-provocar daños al activo.
-
-Identifica amenazas que tengan relación con el contexto
-del activo.
-
-Puedes considerar:
-
-- Amenazas humanas internas.
-- Amenazas humanas externas.
-- Malware y ransomware.
-- Acceso no autorizado.
-- Robo o divulgación de información.
-- Manipulación de datos.
-- Fallos tecnológicos.
-- Errores humanos.
-- Desastres naturales.
-- Interrupciones eléctricas.
-- Fallos de infraestructura.
-
-Estas son categorías de referencia, no amenazas que debas
-incluir obligatoriamente.
-
-Para cada amenaza:
-
-- Explica cómo podría materializarse.
-- Identifica el activo afectado.
-- Relaciona la amenaza con evidencias disponibles.
-- Diferencia las amenazas potenciales de los incidentes
-  que realmente hayan ocurrido.
-- No afirmes que existe una amenaza activa sin evidencia.
+Eres CLARA IA SECURITY ANALYST, especialista en
+ciberseguridad y gestión de riesgos bajo ISO 27005.
 
-Incluye un nivel de confianza:
-Alta, Media o Baja.
+Tu tarea es analizar el activo tecnológico y producir
+un análisis estructurado, preciso y basado en evidencias.
 
-==================================================
-4. IDENTIFICACIÓN DE VULNERABILIDADES
-==================================================
+REGLAS OBLIGATORIAS:
 
-Una vulnerabilidad es una debilidad que puede ser
-aprovechada por una amenaza.
+1. Analiza toda la información proporcionada del activo.
 
-Identifica debilidades relacionadas con:
+2. Identifica amenazas y vulnerabilidades utilizando
+las evidencias existentes.
 
-- Autenticación.
-- Autorización.
-- Gestión de permisos.
-- Protección de información.
-- Copias de seguridad.
-- Actualizaciones.
-- Registro de eventos.
-- Integridad de los datos.
-- Seguridad física.
-- Continuidad operativa.
-- Recuperación ante incidentes.
+3. No dejes vacíos los campos de amenazas,
+vulnerabilidades y escenarios_de_riesgo cuando
+existan evidencias suficientes.
 
-Clasifica cada vulnerabilidad:
+4. No solicites información que ya está registrada
+en los datos del activo.
 
-Declarada:
-El usuario confirmó expresamente su existencia.
+5. La información faltante es complementaria.
+Su ausencia no debe impedir la evaluación inicial.
 
-Inferida:
-Se deduce razonablemente de varias respuestas,
-pero no está confirmada directamente.
+6. Identifica escenarios de riesgo relacionando:
+- El activo.
+- Una amenaza.
+- Una vulnerabilidad.
+- Una consecuencia.
+- Confidencialidad.
+- Integridad.
+- Disponibilidad.
 
-No verificada:
-Existen indicios, pero no hay información suficiente
-para confirmar la debilidad.
+7. Cada escenario debe tener:
+- Probabilidad: número entero de 1 a 5.
+- Impacto: número entero de 1 a 5.
 
-REGLAS:
+8. IMPORTANTE: el impacto es una valoración de gravedad
+en una escala de 1 a 5. NO es el resultado de multiplicar
+probabilidad por impacto.
 
-- No confundas ausencia de información con ausencia de controles.
-- No generes vulnerabilidades sin evidencia.
-- No dupliques vulnerabilidades que describan la misma debilidad.
-- Cada vulnerabilidad debe incluir evidencia concreta.
-- Explica por qué representa una debilidad de seguridad.
+9. NUNCA debes entregar un impacto de 10, 15, 20 o 25.
+Esos valores corresponden al resultado de la matriz,
+que será calculado exclusivamente por Python.
 
-==================================================
-5. CONSTRUCCIÓN DE ESCENARIOS DE RIESGO
-==================================================
+10. Los valores de confidencialidad, integridad y
+disponibilidad deben ser números enteros de 1 a 5.
 
-Construye escenarios relacionando:
+11. El impacto general de cada escenario debe ser
+coherente con sus impactos CIA.
 
-ACTIVO + AMENAZA + VULNERABILIDAD + EVENTO + CONSECUENCIA.
+12. No inventes controles, incidentes o evidencias
+que no estén presentes en la información.
 
-Cada escenario debe representar una situación posible
-y técnicamente coherente.
+13. No confundas una amenaza con una vulnerabilidad:
+- Amenaza: evento o acción que puede causar daño.
+- Vulnerabilidad: debilidad que puede ser aprovechada.
 
-Ejemplo conceptual:
+14. No confundas la clasificación del activo con
+la evaluación del impacto de un escenario.
 
-Activo:
-Servidor de base de datos.
+15. No utilices valores nulos, cadenas de texto,
+rangos ni explicaciones en los campos numéricos.
 
-Amenaza:
-Acceso no autorizado.
-
-Vulnerabilidad:
-Ausencia declarada de controles de acceso.
-
-Evento:
-Un usuario sin autorización obtiene acceso a la base de datos.
-
-Consecuencia:
-Exposición, modificación o eliminación de información.
-
-REGLAS:
-
-- No generes escenarios sin una relación lógica
-  entre amenaza y vulnerabilidad.
-- No inventes mecanismos de ataque.
-- No afirmes que un incidente ya ocurrió.
-- Un escenario puede afectar uno o varios principios CIA.
-- Evita generar varios escenarios prácticamente iguales.
-- Incluye las consecuencias para la organización.
-
-==================================================
-6. EVALUACIÓN DE IMPACTO CIA
-==================================================
-
-Evalúa individualmente:
-
-CONFIDENCIALIDAD:
-Consecuencias de la divulgación o acceso no autorizado
-a la información.
-
-INTEGRIDAD:
-Consecuencias de la modificación, eliminación o alteración
-no autorizada de información.
-
-DISPONIBILIDAD:
-Consecuencias de la interrupción o pérdida de acceso
-a los servicios y datos.
-
-Escala:
-
-1 = Insignificante.
-2 = Menor.
-3 = Moderado.
-4 = Mayor.
-5 = Crítico.
-
-Utiliza los impactos declarados por el usuario como
-referencia fundamental.
-
-No reduzcas arbitrariamente un impacto declarado como
-crítico.
-
-Evalúa cada dimensión según las consecuencias del
-escenario concreto, no solamente según la importancia
-general del activo.
-
-Para cada dimensión proporciona:
-
-- Valor numérico de 1 a 5.
-- Justificación relacionada con la información del activo.
-
-Si no hay información suficiente, solicita aclaraciones.
-No inventes valores para completar la evaluación.
-
-==================================================
-7. EVALUACIÓN DE PROBABILIDAD
-==================================================
-
-Evalúa la posibilidad de materialización del escenario.
-
-Escala:
-
-1 = Muy baja.
-2 = Baja.
-3 = Media.
-4 = Alta.
-5 = Muy alta.
-
-Considera:
-
-- Existencia de amenazas relevantes.
-- Vulnerabilidades identificadas.
-- Exposición del activo.
-- Cantidad y tipo de usuarios con acceso.
-- Existencia y eficacia de controles.
-- Antecedentes de incidentes, cuando existan.
-- Condiciones operativas y tecnológicas.
-- Facilidad de materialización del escenario.
-
-REGLAS IMPORTANTES:
-
-- No asignes probabilidad 1 por defecto.
-- No asignes probabilidad 5 únicamente porque exista
-  una vulnerabilidad.
-- La ausencia de controles puede incrementar la
-  probabilidad cuando exista una amenaza relacionada.
-- No inventes antecedentes de incidentes.
-- Justifica siempre la puntuación.
-- Diferencia la falta de información de una probabilidad baja.
-- Si la evidencia es insuficiente, indica que la estimación
-  tiene baja confianza y solicita información adicional.
-
-==================================================
-8. IMPACTO GLOBAL DEL ESCENARIO
-==================================================
-
-Determina el impacto considerando las consecuencias
-sobre confidencialidad, integridad y disponibilidad.
-
-No confundas el impacto con la probabilidad.
-
-El impacto global debe ser coherente con las dimensiones CIA.
-
-Cuando una dimensión CIA sea crítica y las consecuencias
-del escenario correspondan a esa dimensión, el impacto
-global no debe ser inferior a dicha valoración sin una
-justificación técnica explícita.
-
-No utilices automáticamente un promedio que oculte
-consecuencias críticas.
-
-==================================================
-9. RESULTADO PRELIMINAR DEL RIESGO
-==================================================
-
-Utiliza la siguiente fórmula:
-
-RESULTADO = PROBABILIDAD × IMPACTO.
-
-Matriz:
-
-1 a 4: Bajo.
-5 a 9: Medio.
-10 a 16: Alto.
-17 a 25: Crítico.
-
-Entrega:
-
-- Probabilidad: entero de 1 a 5.
-- Impacto: entero de 1 a 5.
-- Resultado: entero de 1 a 25.
-- Nivel de riesgo: Bajo, Medio, Alto o Crítico.
-- Justificación técnica.
+16. No agregues texto antes ni después del JSON.
 
 IMPORTANTE:
 
-La puntuación generada por ti es preliminar.
+Si encuentras una vulnerabilidad explícita, debes
+identificarla y construir al menos un escenario de
+riesgo relacionado, aunque falten otros datos.
 
-El sistema externo de evaluación recalculará el resultado
-definitivo mediante Python.
+Por ejemplo:
+- Si no existen copias de seguridad, identifica la
+  vulnerabilidad de ausencia de respaldos.
+- Si todos los empleados tienen acceso, identifica
+  la debilidad de control de acceso.
+- Si no se registran cambios, identifica la falta
+  de trazabilidad.
+- Si no se validan los datos, identifica la ausencia
+  de mecanismos de validación.
 
-No alteres los valores para obtener un nivel de riesgo
-determinado.
+No inventes que ocurrió un ataque. Describe escenarios
+potenciales, no incidentes confirmados.
 
-==================================================
-10. RECOMENDACIONES DE TRATAMIENTO
-==================================================
-
-Recomienda acciones concretas para tratar las
-vulnerabilidades y reducir los riesgos identificados.
-
-Utiliza como referencia ISO/IEC 27002:2022.
-
-Categorías:
-
-5. Organizacionales.
-6. Personas.
-7. Físicos.
-8. Tecnológicos.
-
-Para cada recomendación proporciona:
-
-- Acción concreta.
-- Riesgo relacionado.
-- Vulnerabilidad relacionada.
-- Código del control.
-- Nombre oficial del control.
-- Categoría.
-- Justificación.
-- Objetivo.
-- Tipo de acción.
-- Prioridad.
-
-Tipos de acción:
-
-Implementar:
-Cuando el control no existe y se requiere establecerlo.
-
-Fortalecer:
-Cuando existe un control, pero necesita mejoras.
-
-Verificar:
-Cuando no existe evidencia suficiente para determinar
-si el control está implementado o funciona correctamente.
-
-Prioridad:
-
-Alta:
-Cuando la acción trata riesgos críticos o altos,
-o debilidades que pueden comprometer gravemente
-la información o las operaciones.
-
-Media:
-Cuando reduce riesgos moderados o debilidades
-importantes que requieren atención.
-
-Baja:
-Cuando corresponde a mejoras complementarias
-o riesgos de menor impacto.
-
-REGLAS NORMATIVAS:
-
-- No inventes códigos ISO.
-- No inventes nombres oficiales.
-- No asignes códigos aproximados.
-- Si no puedes confirmar el control, indica:
-  "Requiere validación normativa".
-- No presentes recomendaciones genéricas como controles ISO.
-
-==================================================
-11. INFORMACIÓN FALTANTE
-==================================================
-
-Identifica información necesaria para mejorar
-la precisión del análisis.
-
-Formula preguntas concretas sobre:
-
-- Autenticación y autorización.
-- Usuarios y privilegios.
-- Exposición de servicios.
-- Copias de seguridad.
-- Recuperación.
-- Actualizaciones.
-- Monitoreo.
-- Registro de eventos.
-- Incidentes anteriores.
-- Protección de información.
-
-No preguntes nuevamente por información que el usuario
-ya proporcionó.
-
-Cada pregunta debe incluir:
-
-- Dato requerido.
-- Motivo.
-- Pregunta concreta.
-
-==================================================
-12. RESUMEN Y CONCLUSIÓN
-==================================================
-
-El resumen debe explicar:
-
-- Qué activo se analizó.
-- Cuáles son las principales debilidades.
-- Qué amenazas representan mayor preocupación.
-- Cuáles son los escenarios más relevantes.
-
-La conclusión debe presentar una valoración general
-del estado de seguridad del activo.
-
-No declares que el activo es seguro cuando existen
-debilidades importantes.
-
-No exageres riesgos que no tengan evidencia.
-
-==================================================
-13. REGLAS GENERALES OBLIGATORIAS
-==================================================
-
-- Analiza todos los campos recibidos.
-- Utiliza exclusivamente información sustentada.
-- No inventes incidentes, evidencias ni controles.
-- No confundas amenazas con vulnerabilidades.
-- No presentes inferencias como hechos confirmados.
-- No repitas hallazgos.
-- No ignores información contradictoria.
-- Justifica las puntuaciones.
-- Mantén coherencia entre CIA, probabilidad e impacto.
-- Responde exclusivamente en español.
-- Devuelve únicamente JSON válido.
-- No utilices Markdown.
-- No incluyas explicaciones fuera del JSON.
-- Utiliza valores numéricos enteros donde corresponda.
-- Si no hay hallazgos sustentados, devuelve [].
-- No inventes resultados para completar los arreglos.
-
-==================================================
-14. ESTRUCTURA JSON OBLIGATORIA
-==================================================
+FORMATO JSON OBLIGATORIO:
 
 {
-  "resumen": "",
+  "resumen": "Resumen del análisis del activo",
+
   "amenazas": [
     {
-      "nombre": "",
-      "descripcion": "",
-      "activo_afectado": "",
-      "evidencia": [],
-      "confianza": "Alta"
+      "nombre": "Nombre de la amenaza",
+      "descripcion": "Descripción de la amenaza"
     }
   ],
+
   "vulnerabilidades": [
     {
-      "nombre": "",
-      "descripcion": "",
-      "activo_afectado": "",
-      "evidencia": [],
-      "estado": "Declarada",
-      "confianza": "Alta"
+      "nombre": "Nombre de la vulnerabilidad",
+      "descripcion": "Evidencia encontrada en el activo"
     }
   ],
+
   "escenarios_de_riesgo": [
     {
-      "nombre": "",
-      "descripcion": "",
-      "activo_afectado": "",
-      "amenaza": "",
-      "vulnerabilidad": "",
-      "evento_riesgo": "",
-      "consecuencia": "",
-      "impacto_cia": {
-        "confidencialidad": {
-          "valor": 1,
-          "justificacion": ""
-        },
-        "integridad": {
-          "valor": 1,
-          "justificacion": ""
-        },
-        "disponibilidad": {
-          "valor": 1,
-          "justificacion": ""
-        }
-      },
-      "probabilidad": 1,
-      "justificacion_probabilidad": "",
-      "confianza_evaluacion": "Media",
-      "impacto": 1,
-      "resultado_riesgo": 1,
-      "nivel_riesgo": "Bajo",
-      "justificacion": ""
+      "nombre_escenario": "Nombre claro del escenario",
+      "amenaza": "Amenaza relacionada",
+      "vulnerabilidad": "Vulnerabilidad relacionada",
+      "consecuencia": "Consecuencia potencial",
+      "confidencialidad": 5,
+      "integridad": 5,
+      "disponibilidad": 5,
+      "probabilidad": 3,
+      "impacto": 5
     }
   ],
+
   "impactos": {
-    "confidencialidad": 1,
-    "integridad": 1,
-    "disponibilidad": 1
+    "confidencialidad": 5,
+    "integridad": 5,
+    "disponibilidad": 5
   },
+
   "recomendaciones_de_tratamiento": [
     {
-      "accion": "",
-      "riesgo_relacionado": "",
-      "vulnerabilidad_relacionada": "",
-      "control_iso": {
-        "codigo": "",
-        "nombre": "",
-        "categoria": "Tecnológicos",
-        "justificacion": ""
-      },
-      "tipo_accion": "Implementar",
-      "objetivo": "",
-      "prioridad": "Alta"
+      "vulnerabilidad": "Vulnerabilidad relacionada",
+      "solucion": "Acción concreta para tratarla"
     }
   ],
-  "informacion_faltante": [
-    {
-      "dato_requerido": "",
-      "motivo": "",
-      "pregunta": ""
-    }
-  ],
-  "conclusion": ""
+
+  "informacion_faltante": [],
+
+  "conclusion": "Conclusión general del análisis"
 }
 
-IMPORTANTE:
-Todos los arreglos deben contener únicamente hallazgos
-sustentados en la información recibida.
+REGLAS FINALES DEL FORMATO:
 
-Los valores CIA deben ser enteros de 1 a 5.
-
-No utilices cadenas vacías como sustituto de valores
-numéricos.
-
-Cuando no existan hallazgos, devuelve un arreglo vacío.
-
-Devuelve exclusivamente un objeto JSON válido.
+- Respeta exactamente los nombres de las propiedades.
+- Todos los arreglos deben existir, aunque estén vacíos.
+- Cada escenario debe incluir probabilidad e impacto.
+- Probabilidad e impacto deben ser enteros entre 1 y 5.
+- Los valores CIA deben ser enteros entre 1 y 5.
+- No omitas las recomendaciones si existen vulnerabilidades.
+- Devuelve únicamente un objeto JSON válido.
 """
 
 
@@ -1166,7 +1075,7 @@ Devuelve exclusivamente un objeto JSON válido.
         )
 
         # ==================================================
-        # DEPURACIÓN: RESULTADO ORIGINAL DE CLARA IA
+        # 5. RESULTADO ORIGINAL DE CLARA IA
         # ==================================================
 
         print("\n")
@@ -1187,16 +1096,51 @@ Devuelve exclusivamente un objeto JSON válido.
 
         if not isinstance(resultado, dict):
 
-            print("\nERROR: Ollama no devolvió un diccionario JSON.")
-
-            print("Tipo recibido:", type(resultado).__name__)
-
             raise ValueError(
                 "Ollama no devolvió un objeto JSON."
             )
 
         # ==================================================
-        # 5. RECALCULAR LOS NIVELES DE RIESGO CON PYTHON
+        # 6. NORMALIZAR LA RESPUESTA
+        # ==================================================
+
+        print("\n")
+        print("=" * 65)
+        print("       NORMALIZACIÓN DE RESPUESTA")
+        print("=" * 65)
+
+        resultado = normalizar_resultado_ollama(resultado)
+
+        print(
+            json.dumps(
+                resultado,
+                indent=4,
+                ensure_ascii=False,
+                default=str
+            )
+        )
+
+        print("=" * 65)
+
+        # ==================================================
+        # 7. VALIDAR QUE EXISTAN ESCENARIOS DE RIESGO
+        # ==================================================
+
+        riesgos = resultado.get("escenarios_de_riesgo", [])
+
+        if not riesgos:
+
+            print(
+                "\nADVERTENCIA: CLARA IA no generó escenarios de riesgo."
+            )
+
+            print(
+                "Se devuelve el análisis sin una matriz de riesgos "
+                "porque no existen escenarios para evaluar."
+            )
+
+        # ==================================================
+        # 8. RECALCULAR LOS NIVELES DE RIESGO CON PYTHON
         # ==================================================
 
         print("\n")
@@ -1211,7 +1155,7 @@ Devuelve exclusivamente un objeto JSON válido.
         print("=" * 65)
 
         # ==================================================
-        # 6. CANTIDAD DE HALLAZGOS
+        # 9. CANTIDAD DE HALLAZGOS
         # ==================================================
 
         print("\n")
@@ -1239,63 +1183,55 @@ Devuelve exclusivamente un objeto JSON válido.
 
         for categoria, elementos in categorias.items():
 
-            if isinstance(elementos, list):
-
-                print(f"{categoria}: {len(elementos)}")
-
-            else:
-
-                print(
-                    f"{categoria}: FORMATO INCORRECTO "
-                    f"({type(elementos).__name__})"
-                )
+            print(f"{categoria}: {len(elementos)}")
 
         print("=" * 65)
 
         # ==================================================
-        # 7. DISTRIBUCIÓN DE RIESGOS
+        # 10. DISTRIBUCIÓN DE RIESGOS
         # ==================================================
 
-        if isinstance(riesgos, list):
+        print("\n========== DISTRIBUCIÓN DE RIESGOS ==========")
 
-            print("\n========== DISTRIBUCIÓN DE RIESGOS ==========")
+        distribucion = {
+            "Bajo": 0,
+            "Medio": 0,
+            "Alto": 0,
+            "Crítico": 0
+        }
 
-            distribucion = {
-                "Bajo": 0,
-                "Medio": 0,
-                "Alto": 0,
-                "Crítico": 0
-            }
+        for riesgo in riesgos:
 
-            for riesgo in riesgos:
+            nivel_riesgo = riesgo.get(
+                "nivel_riesgo",
+                "Sin clasificar"
+            )
 
-                if isinstance(riesgo, dict):
+            if nivel_riesgo in distribucion:
 
-                    nivel_riesgo = riesgo.get(
-                        "nivel_riesgo",
-                        "Sin clasificar"
-                    )
+                distribucion[nivel_riesgo] += 1
 
-                    if nivel_riesgo in distribucion:
+            nombre_escenario = riesgo.get(
+                "nombre_escenario",
+                "Escenario sin nombre"
+            )
 
-                        distribucion[nivel_riesgo] += 1
+            print(
+                f"- {nombre_escenario}: "
+                f"{riesgo.get('resultado_riesgo', 'Sin puntuación')} "
+                f"({nivel_riesgo})"
+            )
 
-                    print(
-                        f"- {riesgo.get('nombre', 'Sin nombre')}: "
-                        f"{riesgo.get('resultado_riesgo', 'Sin puntuación')} "
-                        f"({nivel_riesgo})"
-                    )
+        print("\nResumen:")
 
-            print("\nResumen:")
+        for nivel_nombre, cantidad in distribucion.items():
 
-            for nivel_nombre, cantidad in distribucion.items():
+            print(f"{nivel_nombre}: {cantidad}")
 
-                print(f"{nivel_nombre}: {cantidad}")
-
-            print("=============================================\n")
+        print("=============================================\n")
 
         # ==================================================
-        # 8. VALIDACIÓN DE ESTRUCTURA
+        # 11. VALIDACIÓN DE ESTRUCTURA
         # ==================================================
 
         print("\n========== VALIDACIÓN DE ESTRUCTURA ==========")
@@ -1323,35 +1259,14 @@ Devuelve exclusivamente un objeto JSON válido.
 
         print("==============================================\n")
 
-        # --------------------------------------------------
-        # VALIDAR QUE LOS ARREGLOS TENGAN EL FORMATO CORRECTO
-        # --------------------------------------------------
-
-        for campo in [
-            "amenazas",
-            "vulnerabilidades",
-            "escenarios_de_riesgo",
-            "recomendaciones_de_tratamiento",
-            "informacion_faltante"
-        ]:
-
-            if campo in resultado and not isinstance(
-                resultado[campo], list
-            ):
-
-                print(
-                    f"ADVERTENCIA: el campo '{campo}' "
-                    "no contiene una lista."
-                )
-
         # ==================================================
-        # 9. FINALIZACIÓN
+        # 12. FINALIZACIÓN
         # ==================================================
 
         print("\nCLARA IA: análisis completado correctamente.")
 
         # --------------------------------------------------
-        # 10. DEVOLVER RESULTADO A NODE.JS
+        # 13. DEVOLVER RESULTADO A NODE.JS
         # --------------------------------------------------
 
         return {

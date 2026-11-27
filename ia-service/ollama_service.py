@@ -6,7 +6,7 @@ import json
 # ============================================
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
-MODEL = "qwen2.5:3b"
+MODEL = "qwen2.5:7b"
 TIMEOUT = 600
 
 # Cuánto tiempo se mantiene el modelo cargado en memoria
