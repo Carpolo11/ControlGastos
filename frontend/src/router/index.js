@@ -63,9 +63,19 @@ const routes = [
         component: () => import('../views/RiesgosView.vue')
       },
       {
+        path: 'reportes',
+        name: 'Reportes',
+        component: () => import('../views/ReportesView.vue')
+      },
+      {
         path: 'recomendaciones',
         name: 'Recomendaciones',
         component: () => import('../views/RecomendacionesView.vue')
+      },
+      {
+        path: 'alertas',
+        name: 'Alertas',
+        component: () => import('../views/AlertasView.vue')
       },
       {
         path: '/activos',

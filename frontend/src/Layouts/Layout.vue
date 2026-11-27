@@ -181,8 +181,9 @@ const pageTitle = computed(() => {
     "/inventario": "Inventario de activos",
     "/riesgos": "Gestión de riesgos",
     "/recomendaciones": "Recomendaciones IA",
+    "/alertas": "Preferencias de alertas",
     "/controles": "Controles de seguridad",
-    "/informes": "Reportes de seguridad",
+    "/reportes": "Reportes de seguridad",
     "/mis-datos": "Mis datos y privacidad"
   };
 
