@@ -7,6 +7,7 @@ import Inventario from '../views/Inventario.vue'
 import InventarioActivos from '../components/InventarioActivos.vue'
 import EmpresaComponent from '../components/EmpresaComponent.vue'
 import AnalisisClara from '../views/AnalisisClara.vue'
+import ControlesView from '../views/ControlesView.vue'
 
 const routes = [
   // Rutas públicas (sin layout)
@@ -89,6 +90,11 @@ const routes = [
         name: 'FichaActivo',
         component: () => import('../views/FichaActivo.vue')
       },
+      {
+  path: '/controles',
+  name: 'Controles',
+  component: ControlesView
+},
       {
         // RF20: mis datos y privacidad
         path: '/mis-datos',
