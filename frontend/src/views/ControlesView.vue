@@ -1,3 +1,4 @@
+
 <template>
   <div class="controls-page">
 
@@ -15,26 +16,30 @@
 
       <div class="header-actions">
         <button class="btn-secondary" @click="restablecerCatalogo">
-          <span>↺</span> Restablecer
+          ↺ Restablecer
         </button>
         <button class="btn-secondary" @click="exportarCSV">
-          <span>↓</span> Exportar
+          ↓ Exportar
         </button>
         <button class="btn-primary" @click="abrirNuevo">
-          <span>＋</span> Registrar control
+          ＋ Registrar control
         </button>
       </div>
     </header>
 
     <!-- INDICADORES -->
     <section class="stats-grid">
+
       <article class="stat-card">
         <div class="stat-top">
           <span>Total de controles</span>
           <div class="stat-icon blue">▤</div>
         </div>
         <strong>{{ controles.length }}</strong>
-        <small>{{ totalAplicables }} aplicables · {{ contarEstado('No aplica') }} no aplican</small>
+        <small>
+          {{ totalAplicables }} aplicables ·
+          {{ contarEstado('No aplica') }} no aplican
+        </small>
       </article>
 
       <article class="stat-card">
@@ -63,6 +68,7 @@
         <strong>{{ contarEstado('Pendiente') }}</strong>
         <small>Requieren atención</small>
       </article>
+
     </section>
 
     <!-- PROGRESO -->
@@ -70,7 +76,9 @@
       <div class="progress-header">
         <div>
           <h3>Estado general de implementación</h3>
-          <p>Porcentaje sobre los controles que aplican a tu organización.</p>
+          <p>
+            Porcentaje sobre los controles que aplican a tu organización.
+          </p>
         </div>
         <strong>{{ porcentajeImplementado }}%</strong>
       </div>
@@ -110,10 +118,14 @@
           <div class="category-icon" :class="categoria.color">
             {{ categoria.icono }}
           </div>
+
           <div class="category-info">
             <strong>{{ categoria.nombre }}</strong>
-            <span>{{ contarCategoria(categoria.nombre) }} controles registrados</span>
+            <span>
+              {{ contarCategoria(categoria.nombre) }} controles registrados
+            </span>
           </div>
+
           <span class="category-arrow">›</span>
         </button>
       </div>
@@ -125,7 +137,9 @@
       <div class="catalog-heading">
         <div>
           <h2>Catálogo de controles</h2>
-          <p>Consulta, registra y administra los controles de seguridad.</p>
+          <p>
+            Consulta y gestiona el estado de implementación de tus controles.
+          </p>
         </div>
 
         <span class="result-count">
@@ -135,6 +149,7 @@
 
       <!-- FILTROS -->
       <div class="filters">
+
         <div class="search-box">
           <span>⌕</span>
           <input
@@ -146,17 +161,22 @@
 
         <select v-model="filtroCategoria">
           <option value="">Todas las categorías</option>
-          <option v-for="cat in categorias" :key="cat.nombre" :value="cat.nombre">
+          <option
+            v-for="cat in categorias"
+            :key="cat.nombre"
+            :value="cat.nombre"
+          >
             {{ cat.nombre }}
           </option>
         </select>
 
         <select v-model="filtroEstado">
           <option value="">Todos los estados</option>
-          <option v-for="estado in estados" :key="estado" :value="estado">
-            {{ estado }}
+          <option v-for="estado in estadosFiltro" :key="estado" :value="estado">
+            {{ estado === 'En implementación' ? 'En ejecución' : estado }}
           </option>
         </select>
+
       </div>
 
       <!-- TABLA -->
@@ -168,15 +188,19 @@
               <th>CONTROL DE SEGURIDAD</th>
               <th>CATEGORÍA</th>
               <th>ESTADO</th>
-              <th>RESPONSABLE</th>
               <th>ACCIONES</th>
             </tr>
           </thead>
 
           <tbody>
-            <tr v-for="control in controlesVisibles" :key="control.id">
+            <tr
+              v-for="control in controlesVisibles"
+              :key="control.id"
+            >
               <td>
-                <span class="control-code">{{ control.codigo }}</span>
+                <span class="control-code">
+                  {{ control.codigo }}
+                </span>
               </td>
 
               <td>
@@ -193,39 +217,53 @@
               </td>
 
               <td>
-                <span class="status-tag" :class="claseEstado(control.estado)">
-                  {{ control.estado }}
+                <span
+                  class="status-tag"
+                  :class="claseEstado(control.estado)"
+                >
+                  {{
+                    control.estado === 'En implementación'
+                      ? 'En ejecución'
+                      : control.estado
+                  }}
                 </span>
               </td>
 
-              <td class="responsable-cell">
-                {{ control.responsable || 'Sin asignar' }}
-              </td>
-
               <td>
-                <div class="action-buttons">
-                  <button title="Ver detalle" @click="verDetalle(control)">⌕</button>
-                  <button title="Editar" @click="editarControl(control)">✎</button>
-                  <button title="Eliminar" @click="eliminarControl(control.id)">×</button>
-                </div>
+                <select
+                  class="estado-select"
+                  :value="estados.includes(control.estado)
+                    ? control.estado
+                    : 'Pendiente'"
+                  @change="cambiarEstado(control, $event.target.value)"
+                >
+                  <option value="Pendiente">Pendiente</option>
+                  <option value="En implementación">En ejecución</option>
+                  <option value="Implementado">Implementado</option>
+                </select>
               </td>
             </tr>
 
             <tr v-if="controlesFiltrados.length === 0">
-              <td colspan="6" class="empty-state">
+              <td colspan="5" class="empty-state">
                 <div>⌕</div>
                 <strong>No se encontraron controles</strong>
-                <p>Intenta cambiar los filtros o registrar un nuevo control.</p>
+                <p>Intenta cambiar los filtros.</p>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div v-if="controlesFiltrados.length > 0" class="table-footer">
+      <div
+        v-if="controlesFiltrados.length > 0"
+        class="table-footer"
+      >
         <span>
-          Mostrando {{ controlesVisibles.length }} de {{ controlesFiltrados.length }} controles
+          Mostrando {{ controlesVisibles.length }}
+          de {{ controlesFiltrados.length }} controles
         </span>
+
         <button
           v-if="controlesVisibles.length < controlesFiltrados.length"
           class="btn-secondary"
@@ -237,31 +275,47 @@
 
     </section>
 
-    <!-- MODAL REGISTRAR / EDITAR -->
-    <div v-if="mostrarFormulario" class="modal-overlay" @click.self="cerrarFormulario">
+    <!-- MODAL REGISTRAR CONTROL -->
+    <div
+      v-if="mostrarFormulario"
+      class="modal-overlay"
+      @click.self="cerrarFormulario"
+    >
       <div class="modal-content">
 
         <div class="modal-header">
           <div>
             <span class="eyebrow">CLARA IA · CATÁLOGO</span>
-            <h2>{{ modoEdicion ? 'Editar control' : 'Registrar control' }}</h2>
+            <h2>Registrar control</h2>
             <p>Completa la información del control de seguridad.</p>
           </div>
-          <button class="close-btn" @click="cerrarFormulario">×</button>
+
+          <button class="close-btn" @click="cerrarFormulario">
+            ×
+          </button>
         </div>
 
         <form @submit.prevent="guardarControl">
+
           <div class="form-grid">
 
             <div class="form-group">
               <label>Código del control *</label>
-              <input v-model.trim="formulario.codigo" required placeholder="Ej. 8.5" />
+              <input
+                v-model.trim="formulario.codigo"
+                required
+                placeholder="Ej. 8.5"
+              />
             </div>
 
             <div class="form-group">
               <label>Norma de referencia</label>
               <select v-model="formulario.norma">
-                <option v-for="norma in normas" :key="norma" :value="norma">
+                <option
+                  v-for="norma in normas"
+                  :key="norma"
+                  :value="norma"
+                >
                   {{ norma }}
                 </option>
               </select>
@@ -289,8 +343,14 @@
             <div class="form-group">
               <label>Categoría *</label>
               <select v-model="formulario.categoria" required>
-                <option value="" disabled>Seleccionar categoría</option>
-                <option v-for="cat in categorias" :key="cat.nombre" :value="cat.nombre">
+                <option value="" disabled>
+                  Seleccionar categoría
+                </option>
+                <option
+                  v-for="cat in categorias"
+                  :key="cat.nombre"
+                  :value="cat.nombre"
+                >
                   {{ cat.nombre }}
                 </option>
               </select>
@@ -299,15 +359,10 @@
             <div class="form-group">
               <label>Estado de implementación</label>
               <select v-model="formulario.estado">
-                <option v-for="estado in estados" :key="estado" :value="estado">
-                  {{ estado }}
-                </option>
+                <option value="Pendiente">Pendiente</option>
+                <option value="En implementación">En ejecución</option>
+                <option value="Implementado">Implementado</option>
               </select>
-            </div>
-
-            <div class="form-group">
-              <label>Responsable</label>
-              <input v-model.trim="formulario.responsable" placeholder="Nombre del responsable" />
             </div>
 
             <div class="form-group">
@@ -316,91 +371,31 @@
             </div>
 
             <div class="form-group full-width">
-              <label>
-                {{ formulario.estado === 'No aplica' ? 'Justificación de exclusión *' : 'Observaciones' }}
-              </label>
+              <label>Observaciones</label>
               <textarea
                 v-model.trim="formulario.observaciones"
                 rows="2"
-                :placeholder="formulario.estado === 'No aplica'
-                  ? 'Explica por qué este control no aplica a tu organización...'
-                  : 'Información adicional...'"
+                placeholder="Información adicional..."
               ></textarea>
             </div>
 
           </div>
 
           <div class="modal-footer">
-            <button type="button" class="btn-secondary" @click="cerrarFormulario">
+            <button
+              type="button"
+              class="btn-secondary"
+              @click="cerrarFormulario"
+            >
               Cancelar
             </button>
+
             <button type="submit" class="btn-primary">
-              {{ modoEdicion ? 'Guardar cambios' : 'Registrar control' }}
+              Registrar control
             </button>
           </div>
+
         </form>
-
-      </div>
-    </div>
-
-    <!-- MODAL DETALLE -->
-    <div v-if="controlSeleccionado" class="modal-overlay" @click.self="controlSeleccionado = null">
-      <div class="modal-content detail-modal">
-
-        <div class="modal-header">
-          <div>
-            <span class="eyebrow">DETALLE DEL CONTROL</span>
-            <h2>{{ controlSeleccionado.codigo }} · {{ controlSeleccionado.nombre }}</h2>
-          </div>
-          <button class="close-btn" @click="controlSeleccionado = null">×</button>
-        </div>
-
-        <div class="detail-body">
-          <div class="detail-row">
-            <span>Norma de referencia</span>
-            <strong>{{ controlSeleccionado.norma }}</strong>
-          </div>
-          <div class="detail-row">
-            <span>Categoría</span>
-            <strong>{{ controlSeleccionado.categoria }}</strong>
-          </div>
-          <div class="detail-row">
-            <span>Estado</span>
-            <span class="status-tag" :class="claseEstado(controlSeleccionado.estado)">
-              {{ controlSeleccionado.estado }}
-            </span>
-          </div>
-          <div class="detail-row">
-            <span>Responsable</span>
-            <strong>{{ controlSeleccionado.responsable || 'Sin asignar' }}</strong>
-          </div>
-          <div class="detail-row">
-            <span>Fecha de implementación</span>
-            <strong>{{ controlSeleccionado.fecha || 'No definida' }}</strong>
-          </div>
-
-          <div class="detail-description">
-            <label>Descripción</label>
-            <p>{{ controlSeleccionado.descripcion }}</p>
-          </div>
-
-          <div class="detail-description">
-            <label>
-              {{ controlSeleccionado.estado === 'No aplica' ? 'Justificación de exclusión' : 'Observaciones' }}
-            </label>
-            <p>{{ controlSeleccionado.observaciones || 'Sin observaciones.' }}</p>
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button class="btn-secondary" @click="controlSeleccionado = null">
-            Cerrar
-          </button>
-          <button class="btn-primary" @click="editarControl(controlSeleccionado)">
-            Editar control
-          </button>
-        </div>
-
       </div>
     </div>
 
@@ -422,7 +417,15 @@ const normas = [
   'Política interna / otra'
 ]
 
+// Estados disponibles para nuevos registros y cambios.
 const estados = [
+  'Implementado',
+  'En implementación',
+  'Pendiente'
+]
+
+// Se conserva No aplica para mostrar los registros antiguos.
+const estadosFiltro = [
   'Implementado',
   'En implementación',
   'Pendiente',
@@ -446,12 +449,14 @@ const categoriaPorGrupo = {
 const STORAGE_KEY = 'clara_controles_iso27001_v1'
 
 // ======================================
-// ANEXO A DE ISO/IEC 27001:2022 (93 CONTROLES)
-// [código, nombre, descripción]
+// ANEXO A ISO/IEC 27001:2022
+// 93 CONTROLES
 // ======================================
 
 const ANEXO_A = [
-  // ---------- 5. ORGANIZACIONALES (37) ----------
+
+  // 5. ORGANIZACIONALES (37)
+
   ['5.1', 'Políticas de seguridad de la información', 'Definir, aprobar, publicar y revisar periódicamente la política general y las políticas específicas de seguridad de la información.'],
   ['5.2', 'Roles y responsabilidades de seguridad de la información', 'Definir y asignar los roles y responsabilidades de seguridad según las necesidades de la organización.'],
   ['5.3', 'Segregación de funciones', 'Separar las funciones y áreas de responsabilidad en conflicto para reducir el riesgo de fraude y uso indebido.'],
@@ -490,7 +495,8 @@ const ANEXO_A = [
   ['5.36', 'Cumplimiento de políticas, reglas y normas de seguridad', 'Revisar regularmente el cumplimiento de las políticas, reglas y normas de seguridad de la organización.'],
   ['5.37', 'Procedimientos operativos documentados', 'Documentar los procedimientos operativos y ponerlos a disposición del personal que los necesita.'],
 
-  // ---------- 6. PERSONAS (8) ----------
+  // 6. PERSONAS (8)
+
   ['6.1', 'Selección de personal', 'Verificar los antecedentes de los candidatos antes de su vinculación y de forma continua, conforme a la ley y la ética.'],
   ['6.2', 'Términos y condiciones de empleo', 'Incluir en los contratos las responsabilidades de seguridad del personal y de la organización.'],
   ['6.3', 'Concientización, educación y formación en seguridad', 'Capacitar al personal y a las partes interesadas con formación y actualizaciones periódicas en seguridad de la información.'],
@@ -500,7 +506,8 @@ const ANEXO_A = [
   ['6.7', 'Trabajo remoto', 'Implementar medidas de seguridad cuando el personal trabaja de forma remota.'],
   ['6.8', 'Notificación de eventos de seguridad de la información', 'Proporcionar un mecanismo para que el personal reporte oportunamente eventos observados o sospechados.'],
 
-  // ---------- 7. FÍSICOS (14) ----------
+  // 7. FÍSICOS (14)
+
   ['7.1', 'Perímetros de seguridad física', 'Definir y usar perímetros de seguridad para proteger las áreas que contienen información y activos.'],
   ['7.2', 'Ingreso físico', 'Proteger las áreas seguras mediante controles de entrada y puntos de acceso adecuados.'],
   ['7.3', 'Seguridad de oficinas, salas e instalaciones', 'Diseñar e implementar seguridad física en oficinas, salas e instalaciones.'],
@@ -516,7 +523,8 @@ const ANEXO_A = [
   ['7.13', 'Mantenimiento de equipos', 'Mantener correctamente los equipos para asegurar su disponibilidad, integridad y confidencialidad.'],
   ['7.14', 'Eliminación o reutilización segura de equipos', 'Verificar que los datos y el software licenciado se eliminen antes de desechar o reutilizar un equipo.'],
 
-  // ---------- 8. TECNOLÓGICOS (34) ----------
+  // 8. TECNOLÓGICOS (34)
+
   ['8.1', 'Dispositivos de usuario final', 'Proteger la información almacenada, procesada o accesible desde dispositivos de usuario final.'],
   ['8.2', 'Derechos de acceso privilegiados', 'Restringir y gestionar la asignación y el uso de los derechos de acceso privilegiados.'],
   ['8.3', 'Restricción de acceso a la información', 'Restringir el acceso a la información y a otros activos según la política de control de acceso.'],
@@ -553,21 +561,44 @@ const ANEXO_A = [
   ['8.34', 'Protección de los sistemas de información durante las pruebas de auditoría', 'Planificar y acordar las pruebas de auditoría para minimizar el impacto en los sistemas operativos.']
 ]
 
-// Estados iniciales de ejemplo (los que tenía el catálogo anterior).
-// Ajústalos a la situación real de tu organización.
+// ======================================
+// ESTADOS INICIALES DE EJEMPLO
+// ======================================
+
 const ESTADOS_INICIALES = {
-  '5.1': { estado: 'Implementado', responsable: 'Administrador TI', fecha: '2026-01-15', observaciones: 'Política de seguridad documentada.' },
-  '5.15': { estado: 'En implementación', responsable: 'Administrador de sistemas' },
-  '5.16': { estado: 'Pendiente', responsable: 'Administrador TI' },
-  '6.3': { estado: 'Implementado', responsable: 'Recursos Humanos', fecha: '2026-02-10' },
-  '6.8': { estado: 'En implementación', responsable: 'Responsable de seguridad' },
-  '7.1': { estado: 'Implementado', responsable: 'Seguridad física', fecha: '2026-01-20' },
-  '8.5': { estado: 'En implementación', responsable: 'Administrador de redes' },
-  '8.8': { estado: 'Pendiente', responsable: 'Analista de seguridad' },
-  '8.13': { estado: 'Implementado', responsable: 'Administrador de sistemas', fecha: '2026-03-01', observaciones: 'Copias de seguridad programadas.' },
-  '8.15': { estado: 'En implementación', responsable: 'Analista de seguridad' },
-  '8.24': { estado: 'Implementado', responsable: 'Administrador de bases de datos', fecha: '2026-02-20' }
+  '5.1': {
+    estado: 'Implementado',
+    fecha: '2026-01-15',
+    observaciones: 'Política de seguridad documentada.'
+  },
+  '5.15': { estado: 'En implementación' },
+  '5.16': { estado: 'Pendiente' },
+  '6.3': {
+    estado: 'Implementado',
+    fecha: '2026-02-10'
+  },
+  '6.8': { estado: 'En implementación' },
+  '7.1': {
+    estado: 'Implementado',
+    fecha: '2026-01-20'
+  },
+  '8.5': { estado: 'En implementación' },
+  '8.8': { estado: 'Pendiente' },
+  '8.13': {
+    estado: 'Implementado',
+    fecha: '2026-03-01',
+    observaciones: 'Copias de seguridad programadas.'
+  },
+  '8.15': { estado: 'En implementación' },
+  '8.24': {
+    estado: 'Implementado',
+    fecha: '2026-02-20'
+  }
 }
+
+// ======================================
+// CONSTRUIR CATÁLOGO
+// ======================================
 
 function construirCatalogoBase() {
   return ANEXO_A.map(([codigo, nombre, descripcion]) => ({
@@ -578,7 +609,6 @@ function construirCatalogoBase() {
     norma: NORMA_BASE,
     descripcion,
     estado: 'Pendiente',
-    responsable: '',
     fecha: '',
     observaciones: '',
     ...(ESTADOS_INICIALES[codigo] || {})
@@ -603,7 +633,9 @@ function cargarGuardados() {
   }
 }
 
-const controles = ref(cargarGuardados() || construirCatalogoBase())
+const controles = ref(
+  cargarGuardados() || construirCatalogoBase()
+)
 
 watch(
   controles,
@@ -611,11 +643,18 @@ watch(
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(valor))
     } catch (error) {
-      console.warn('No se pudo guardar el catálogo localmente:', error)
+      console.warn(
+        'No se pudo guardar el catálogo localmente:',
+        error
+      )
     }
   },
   { deep: true }
 )
+
+// ======================================
+// RESTABLECER CATÁLOGO
+// ======================================
 
 function restablecerCatalogo() {
   const confirmar = window.confirm(
@@ -636,9 +675,12 @@ const filtroCategoria = ref('')
 const filtroEstado = ref('')
 const limite = ref(25)
 
-watch([busqueda, filtroCategoria, filtroEstado], () => {
-  limite.value = 25
-})
+watch(
+  [busqueda, filtroCategoria, filtroEstado],
+  () => {
+    limite.value = 25
+  }
+)
 
 const controlesFiltrados = computed(() => {
   const texto = busqueda.value.toLowerCase().trim()
@@ -659,10 +701,18 @@ const controlesFiltrados = computed(() => {
         !filtroEstado.value ||
         control.estado === filtroEstado.value
 
-      return coincideTexto && coincideCategoria && coincideEstado
+      return (
+        coincideTexto &&
+        coincideCategoria &&
+        coincideEstado
+      )
     })
     .sort((a, b) =>
-      a.codigo.localeCompare(b.codigo, 'es', { numeric: true })
+      a.codigo.localeCompare(
+        b.codigo,
+        'es',
+        { numeric: true }
+      )
     )
 })
 
@@ -671,19 +721,47 @@ const controlesVisibles = computed(() =>
 )
 
 // ======================================
+// CAMBIAR ESTADO DEL CONTROL
+// ======================================
+
+function cambiarEstado(control, nuevoEstado) {
+  if (!estados.includes(nuevoEstado)) return
+
+  const index = controles.value.findIndex(
+    c => c.id === control.id
+  )
+
+  if (index === -1) return
+
+  controles.value[index] = {
+    ...controles.value[index],
+    estado: nuevoEstado,
+    fecha: nuevoEstado === 'Implementado'
+      ? new Date().toISOString().split('T')[0]
+      : ''
+  }
+}
+
+// ======================================
 // INDICADORES
 // ======================================
 
 function contarEstado(estado) {
-  return controles.value.filter(c => c.estado === estado).length
+  return controles.value.filter(
+    c => c.estado === estado
+  ).length
 }
 
 function contarCategoria(categoria) {
-  return controles.value.filter(c => c.categoria === categoria).length
+  return controles.value.filter(
+    c => c.categoria === categoria
+  ).length
 }
 
 const totalAplicables = computed(() =>
-  controles.value.filter(c => c.estado !== 'No aplica').length
+  controles.value.filter(
+    c => c.estado !== 'No aplica'
+  ).length
 )
 
 const porcentajeImplementado = computed(() => {
@@ -700,7 +778,9 @@ const porcentajeImplementado = computed(() => {
 
 function seleccionarCategoria(categoria) {
   filtroCategoria.value =
-    filtroCategoria.value === categoria ? '' : categoria
+    filtroCategoria.value === categoria
+      ? ''
+      : categoria
 }
 
 // ======================================
@@ -708,8 +788,6 @@ function seleccionarCategoria(categoria) {
 // ======================================
 
 const mostrarFormulario = ref(false)
-const modoEdicion = ref(false)
-const controlSeleccionado = ref(null)
 
 const formularioVacio = () => ({
   id: null,
@@ -719,7 +797,6 @@ const formularioVacio = () => ({
   norma: NORMA_BASE,
   descripcion: '',
   estado: 'Pendiente',
-  responsable: '',
   fecha: '',
   observaciones: ''
 })
@@ -727,7 +804,6 @@ const formularioVacio = () => ({
 const formulario = ref(formularioVacio())
 
 function abrirNuevo() {
-  modoEdicion.value = false
   formulario.value = formularioVacio()
   mostrarFormulario.value = true
 }
@@ -737,17 +813,10 @@ function cerrarFormulario() {
   formulario.value = formularioVacio()
 }
 
-function editarControl(control) {
-  controlSeleccionado.value = null
-  modoEdicion.value = true
-  formulario.value = { ...control }
-  mostrarFormulario.value = true
-}
-
 function guardarControl() {
   const codigoDuplicado = controles.value.some(c =>
-    c.codigo.toLowerCase() === formulario.value.codigo.toLowerCase() &&
-    c.id !== formulario.value.id
+    c.codigo.toLowerCase() ===
+    formulario.value.codigo.toLowerCase()
   )
 
   if (codigoDuplicado) {
@@ -755,50 +824,12 @@ function guardarControl() {
     return
   }
 
-  // La Declaración de Aplicabilidad exige justificar cada exclusión.
-  if (formulario.value.estado === 'No aplica' && !formulario.value.observaciones) {
-    alert('Debes escribir la justificación de por qué este control no aplica.')
-    return
-  }
-
-  if (modoEdicion.value) {
-    const index = controles.value.findIndex(
-      c => c.id === formulario.value.id
-    )
-
-    if (index !== -1) {
-      controles.value[index] = { ...formulario.value }
-    }
-  } else {
-    controles.value.push({
-      ...formulario.value,
-      id: `custom-${Date.now()}`
-    })
-  }
+  controles.value.push({
+    ...formulario.value,
+    id: `custom-${Date.now()}`
+  })
 
   cerrarFormulario()
-}
-
-// ======================================
-// DETALLES
-// ======================================
-
-function verDetalle(control) {
-  controlSeleccionado.value = control
-}
-
-// ======================================
-// ELIMINAR
-// ======================================
-
-function eliminarControl(id) {
-  const confirmar = window.confirm(
-    '¿Estás seguro de eliminar este control del catálogo?'
-  )
-
-  if (!confirmar) return
-
-  controles.value = controles.value.filter(c => c.id !== id)
 }
 
 // ======================================
@@ -809,6 +840,7 @@ function claseEstado(estado) {
   if (estado === 'Implementado') return 'status-green'
   if (estado === 'En implementación') return 'status-orange'
   if (estado === 'No aplica') return 'status-gray'
+
   return 'status-red'
 }
 
@@ -823,10 +855,9 @@ function exportarCSV() {
     'Categoría',
     'Norma',
     'Estado',
-    'Responsable',
     'Fecha',
     'Descripción',
-    'Observaciones / Justificación'
+    'Observaciones'
   ]
 
   const filas = controlesFiltrados.value.map(c => [
@@ -835,7 +866,6 @@ function exportarCSV() {
     c.categoria,
     c.norma,
     c.estado,
-    c.responsable,
     c.fecha,
     c.descripcion,
     c.observaciones
@@ -846,7 +876,9 @@ function exportarCSV() {
 
   const contenido = [
     columnas.map(escapar).join(';'),
-    ...filas.map(fila => fila.map(escapar).join(';'))
+    ...filas.map(fila =>
+      fila.map(escapar).join(';')
+    )
   ].join('\n')
 
   const blob = new Blob(
@@ -1349,28 +1381,28 @@ tbody tr:hover {
   background: #eef0f4;
 }
 
-.responsable-cell {
-  color: #647087;
-}
+/* SELECTOR DE ESTADO */
 
-.action-buttons {
-  display: flex;
-  gap: 5px;
-}
-
-.action-buttons button {
-  width: 29px;
-  height: 29px;
-  border: 1px solid #e9ecf2;
+.estado-select {
+  min-width: 145px;
+  padding: 8px 10px;
+  border: 1px solid #e3e7ef;
   border-radius: 7px;
   background: white;
-  color: #68758b;
-  font-size: 15px;
+  color: #465066;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
 }
 
-.action-buttons button:hover {
-  color: #5968d9;
-  background: #f1f3ff;
+.estado-select:focus {
+  border-color: #7180df;
+}
+
+.estado-select:hover {
+  border-color: #b6bff0;
 }
 
 .table-footer {
@@ -1403,7 +1435,7 @@ tbody tr:hover {
   font-size: 11px;
 }
 
-/* MODALES */
+/* MODAL DE REGISTRO */
 
 .modal-overlay {
   position: fixed;
@@ -1469,8 +1501,7 @@ tbody tr:hover {
   min-width: 0;
 }
 
-.form-group label,
-.detail-description label {
+.form-group label {
   font-size: 11px;
   font-weight: 700;
   color: #48546a;
@@ -1497,48 +1528,6 @@ tbody tr:hover {
   margin-top: 25px;
   padding-top: 18px;
   border-top: 1px solid #edf0f4;
-}
-
-/* DETALLE */
-
-.detail-modal {
-  max-width: 600px;
-}
-
-.detail-body {
-  display: flex;
-  flex-direction: column;
-  gap: 17px;
-}
-
-.detail-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 15px;
-  font-size: 11px;
-}
-
-.detail-row > span:first-child {
-  color: #8791a2;
-}
-
-.detail-row strong {
-  color: #344054;
-  text-align: right;
-}
-
-.detail-description {
-  background: #f8f9fc;
-  border-radius: 9px;
-  padding: 14px;
-}
-
-.detail-description p {
-  font-size: 12px;
-  color: #68758b;
-  line-height: 1.7;
-  margin: 8px 0 0;
 }
 
 /* RESPONSIVE */
