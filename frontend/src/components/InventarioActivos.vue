@@ -1086,6 +1086,10 @@ async function registrarActivo() {
     return
   }
 
+  if (cargando.value) {
+    return
+  }
+
   cargando.value = true
 
   try {
@@ -1094,7 +1098,6 @@ async function registrarActivo() {
     if (!token) {
       errorServidor.value =
         'Tu sesión no está activa. Inicia sesión para continuar.'
-
       return
     }
 
@@ -1118,22 +1121,30 @@ async function registrarActivo() {
       }
     )
 
+    console.log('RESPUESTA DEL SERVIDOR:', response.data)
+
+    // MOSTRAR CONFIRMACIÓN
     guardado.value =
       response.data?.mensaje ||
       'El activo se registró correctamente.'
 
-    await new Promise(resolve => setTimeout(resolve, 1800))
+    // DETENER EL ESTADO DE CARGA
+    cargando.value = false
 
+    // LIMPIAR LOS CAMPOS
     limpiarFormulario()
-    guardado.value = ''
 
+    // VOLVER AL PRINCIPIO
     window.scrollTo({
       top: 0,
       behavior: 'smooth'
     })
 
   } catch (error) {
-    console.error('ERROR AL REGISTRAR EL ACTIVO:', error)
+    console.error(
+      'ERROR AL REGISTRAR EL ACTIVO:',
+      error
+    )
 
     errorServidor.value =
       error.response?.data?.error ||

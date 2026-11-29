@@ -297,16 +297,6 @@
                   Prioridad {{ tratamiento.prioridad }}
                 </span>
 
-                <span class="confidence">
-                  Confianza IA:
-                  {{
-                    tratamiento.confianza !== null &&
-                    tratamiento.confianza !== undefined
-                      ? `${tratamiento.confianza}%`
-                      : 'No disponible'
-                  }}
-                </span>
-
                   </div>
                 </div>
               </div>
@@ -451,16 +441,6 @@
               </div>
 
               <div class="treatment-metrics">
-
-                <div>
-                  <span>Esfuerzo estimado</span>
-                  <strong>{{ tratamiento.esfuerzo }}</strong>
-                </div>
-
-                <div>
-                  <span>Plazo sugerido</span>
-                  <strong>{{ tratamiento.plazo }}</strong>
-                </div>
 
                 <div>
                   <span>Prioridad</span>
@@ -646,10 +626,10 @@
 </template>
 
 <script setup>
+
 import { computed, onMounted, ref } from 'vue'
 
-const API_URL = 'http://localhost:4000/activos/evaluaciones-riesgos'
-const STORAGE_KEY = 'grcia-asignaciones-tratamientos-v2'
+const API_BASE = 'http://localhost:4000/activos'
 
 const filtros = [
   { nombre: 'Todos', valor: 'todos' },
@@ -665,14 +645,48 @@ const editando = ref(null)
 const notice = ref('')
 const errorCarga = ref('')
 const cargando = ref(false)
+const guardando = ref(false)
 
 function obtenerToken() {
   const claves = ['token', 'accessToken', 'access_token', 'jwt', 'authToken']
+
   for (const clave of claves) {
     const valor = localStorage.getItem(clave)
     if (valor) return valor
   }
+
   return null
+}
+
+function obtenerHeaders() {
+  const token = obtenerToken()
+
+  if (!token) {
+    throw new Error('No se encontró el token de autenticación. Inicia sesión nuevamente.')
+  }
+
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`
+  }
+}
+
+async function procesarRespuesta(respuesta) {
+  const datos = await respuesta.json().catch(() => ({}))
+
+  if (!respuesta.ok) {
+    if (respuesta.status === 401 || respuesta.status === 403) {
+      throw new Error('Tu sesión no es válida o no tienes permiso para realizar esta operación.')
+    }
+
+    throw new Error(
+      datos.mensaje ||
+      datos.error ||
+      `Error del servidor: ${respuesta.status}`
+    )
+  }
+
+  return datos
 }
 
 function parsearJSON(valor) {
@@ -692,71 +706,46 @@ function parsearJSON(valor) {
 
 function primerValor(objeto, campos, defecto = null) {
   if (!objeto || typeof objeto !== 'object') return defecto
+
   for (const campo of campos) {
     const valor = objeto[campo]
-    if (valor !== undefined && valor !== null && valor !== '') return valor
+
+    if (valor !== undefined && valor !== null && valor !== '') {
+      return valor
+    }
   }
+
   return defecto
 }
 
 function texto(valor, defecto = 'No especificado') {
-  if (valor === undefined || valor === null || valor === '') return defecto
-  if (typeof valor === 'object') {
-    return String(primerValor(valor, ['descripcion', 'nombre', 'titulo', 'detalle', 'valor', 'nivel'], JSON.stringify(valor)))
+  if (valor === undefined || valor === null || valor === '') {
+    return defecto
   }
+
+  if (typeof valor === 'object') {
+    return String(
+      primerValor(
+        valor,
+        ['descripcion', 'nombre', 'titulo', 'detalle', 'valor', 'nivel'],
+        JSON.stringify(valor)
+      )
+    )
+  }
+
   return String(valor)
 }
 
 function normalizarLista(valor) {
   valor = parsearJSON(valor)
+
   if (Array.isArray(valor)) return valor
+
   if (valor === null || valor === undefined || valor === '') return []
+
   if (typeof valor === 'object') return Object.values(valor)
+
   return [valor]
-}
-
-function normalizarNivel(valor) {
-  const t = String(valor ?? '').toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  if (t.includes('critic') || t.includes('extremo')) return 'Crítico'
-  if (t.includes('alto') || t.includes('high')) return 'Alto'
-  if (t.includes('medio') || t.includes('moderado') || t.includes('medium')) return 'Medio'
-  if (t.includes('bajo') || t.includes('low')) return 'Bajo'
-  return valor ? String(valor) : 'Sin clasificar'
-}
-
-function normalizarPrioridad(valor, nivelRiesgo) {
-  const t = String(valor ?? nivelRiesgo ?? '').toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  if (t.includes('crit') || t.includes('alto')) return 'Alta'
-  if (t.includes('bajo')) return 'Baja'
-  return 'Media'
-}
-
-function extraerEvaluaciones(respuesta) {
-  const datos = parsearJSON(respuesta)
-  if (Array.isArray(datos)) return datos
-  if (!datos || typeof datos !== 'object') return []
-  for (const campo of ['evaluaciones', 'resultados', 'data', 'datos', 'evaluaciones_riesgos']) {
-    const valor = parsearJSON(datos[campo])
-    if (Array.isArray(valor)) return valor
-  }
-  return datos.id || datos.analisis || datos.resultado_ia ? [datos] : []
-}
-
-function extraerContenidoIA(evaluacion) {
-  for (const campo of ['analisis', 'resultado_ia', 'resultado', 'evaluacion', 'respuesta_ia', 'contenido', 'resultados_ia', 'datos_ia']) {
-    const valor = parsearJSON(evaluacion?.[campo])
-    if (valor && typeof valor === 'object' && !Array.isArray(valor)) return valor
-  }
-  return evaluacion || {}
-}
-
-function extraerRiesgos(contenido) {
-  for (const campo of ['escenarios_de_riesgo', 'escenarios_riesgo', 'riesgos_identificados', 'riesgos', 'escenarios', 'risk_scenarios']) {
-    const lista = normalizarLista(contenido?.[campo])
-    if (lista.length) return lista
-  }
-  if (contenido?.escenario_riesgo || contenido?.nombre_riesgo || contenido?.amenaza_principal) return [contenido]
-  return []
 }
 
 function normalizarTextoComparacion(valor) {
@@ -767,6 +756,112 @@ function normalizarTextoComparacion(valor) {
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+function generarClave(valor, prefijo = 'item') {
+  const limpio = normalizarTextoComparacion(valor)
+    .replace(/\s+/g, '-')
+    .slice(0, 180)
+
+  return limpio || `${prefijo}-sin-nombre`
+}
+
+function generarIdUnico() {
+  if (globalThis.crypto?.randomUUID) {
+    return globalThis.crypto.randomUUID()
+  }
+
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+function normalizarNivel(valor) {
+  const t = normalizarTextoComparacion(valor)
+
+  if (t.includes('critic') || t.includes('extremo')) return 'Crítico'
+  if (t.includes('alto') || t.includes('high')) return 'Alto'
+  if (t.includes('medio') || t.includes('moderado') || t.includes('medium')) return 'Medio'
+  if (t.includes('bajo') || t.includes('low')) return 'Bajo'
+
+  return valor ? String(valor) : 'Sin clasificar'
+}
+
+function normalizarPrioridad(valor, nivelRiesgo) {
+  const t = normalizarTextoComparacion(valor || nivelRiesgo)
+
+  if (t.includes('critic') || t.includes('alto')) return 'Alta'
+  if (t.includes('bajo')) return 'Baja'
+
+  return 'Media'
+}
+
+function extraerEvaluaciones(respuesta) {
+  const datos = parsearJSON(respuesta)
+
+  if (Array.isArray(datos)) return datos
+
+  if (!datos || typeof datos !== 'object') return []
+
+  for (const campo of [
+    'evaluaciones',
+    'resultados',
+    'data',
+    'datos',
+    'evaluaciones_riesgos'
+  ]) {
+    const valor = parsearJSON(datos[campo])
+
+    if (Array.isArray(valor)) return valor
+  }
+
+  return datos.id || datos.analisis || datos.resultado_ia
+    ? [datos]
+    : []
+}
+
+function extraerContenidoIA(evaluacion) {
+  for (const campo of [
+    'analisis',
+    'resultado_ia',
+    'resultado',
+    'evaluacion',
+    'respuesta_ia',
+    'contenido',
+    'resultados_ia',
+    'datos_ia'
+  ]) {
+    const valor = parsearJSON(evaluacion?.[campo])
+
+    if (valor && typeof valor === 'object' && !Array.isArray(valor)) {
+      return valor
+    }
+  }
+
+  return evaluacion || {}
+}
+
+function extraerRiesgos(contenido) {
+  for (const campo of [
+    'escenarios_de_riesgo',
+    'escenarios_riesgo',
+    'riesgos_identificados',
+    'riesgos',
+    'escenarios',
+    'risk_scenarios'
+  ]) {
+    const lista = normalizarLista(contenido?.[campo])
+
+    if (lista.length) return lista
+  }
+
+  if (
+    contenido?.escenario_riesgo ||
+    contenido?.nombre_riesgo ||
+    contenido?.amenaza_principal
+  ) {
+    return [contenido]
+  }
+
+  return []
 }
 
 function extraerRecomendacionesGenerales(...fuentes) {
@@ -797,25 +892,31 @@ function extraerRecomendacionesGenerales(...fuentes) {
     }
 
     if (typeof parseado === 'string') {
-      const textoLimpio = parseado.trim()
-      if (!textoLimpio) return
+      const limpio = parseado.trim()
 
-      // Si la cadena contiene un objeto JSON, parsearJSON ya lo habrá convertido.
-      // Si es texto normal, se conserva como recomendación.
-      encontradas.push({ solucion: textoLimpio })
+      if (limpio) encontradas.push({ solucion: limpio })
+
       return
     }
 
     if (!parseado || typeof parseado !== 'object') return
     if (visitados.has(parseado)) return
+
     visitados.add(parseado)
 
-    const tieneSolucion = primerValor(parseado, [
-      'solucion', 'solución', 'recomendacion', 'recomendación',
-      'accion', 'acción', 'medida', 'tratamiento', 'control'
-    ], null)
+    const solucion = primerValor(parseado, [
+      'solucion',
+      'solución',
+      'recomendacion',
+      'recomendación',
+      'accion',
+      'acción',
+      'medida',
+      'tratamiento',
+      'control'
+    ])
 
-    if (tieneSolucion) {
+    if (solucion) {
       encontradas.push(parseado)
     }
 
@@ -825,102 +926,134 @@ function extraerRecomendacionesGenerales(...fuentes) {
       }
     }
 
-    // Las respuestas del backend pueden envolver el análisis en data,
-    // resultado, respuesta o contenido. Se recorren esos contenedores.
     for (const campo of [
-      'analisis', 'resultado_ia', 'resultado', 'evaluacion',
-      'respuesta_ia', 'contenido', 'resultados_ia', 'datos_ia',
-      'data', 'datos', 'respuesta'
+      'analisis',
+      'resultado_ia',
+      'resultado',
+      'evaluacion',
+      'respuesta_ia',
+      'contenido',
+      'resultados_ia',
+      'datos_ia',
+      'data',
+      'datos',
+      'respuesta'
     ]) {
       const anidado = parseado[campo]
-      if (anidado && typeof anidado === 'object') agregar(anidado)
-      else if (typeof anidado === 'string') {
+
+      if (anidado && typeof anidado === 'object') {
+        agregar(anidado)
+      } else if (typeof anidado === 'string') {
         const convertido = parsearJSON(anidado)
-        if (convertido && typeof convertido === 'object') agregar(convertido)
+
+        if (convertido && typeof convertido === 'object') {
+          agregar(convertido)
+        }
       }
     }
 
-    // También se recorren otros contenedores con nombres distintos,
-    // por ejemplo escenarios_de_riesgo, analisis_riesgos o resultado_analisis.
     for (const anidado of Object.values(parseado)) {
       if (anidado && typeof anidado === 'object') {
         agregar(anidado)
       } else if (typeof anidado === 'string') {
         const convertido = parsearJSON(anidado)
-        if (convertido && typeof convertido === 'object') agregar(convertido)
+
+        if (convertido && typeof convertido === 'object') {
+          agregar(convertido)
+        }
       }
     }
   }
 
   fuentes.forEach(agregar)
 
-  // Evita que una misma recomendación aparezca duplicada si está repetida
-  // en el objeto de evaluación y dentro del resultado del análisis.
   const unicas = new Map()
+
   for (const item of encontradas) {
     const clave = JSON.stringify(item)
-    if (!unicas.has(clave)) unicas.set(clave, item)
+
+    if (!unicas.has(clave)) {
+      unicas.set(clave, item)
+    }
   }
 
   return [...unicas.values()]
 }
 
-function recomendacionCorresponde(recomendacion, riesgo, indice, total, cantidadRecomendaciones = 0) {
+function recomendacionCorresponde(
+  recomendacion,
+  riesgo,
+  indice,
+  total,
+  cantidadRecomendaciones = 0
+) {
   if (!recomendacion || typeof recomendacion !== 'object') {
-    return total === 1 || (cantidadRecomendaciones === total && indice === 0)
+    return total === 1
   }
 
   const idRiesgo = primerValor(recomendacion, [
-    'riesgo_id', 'id_riesgo', 'escenario_id', 'id_escenario'
-  ], null)
+    'riesgo_id',
+    'id_riesgo',
+    'escenario_id',
+    'id_escenario'
+  ])
 
   const nombreRiesgo = primerValor(recomendacion, [
-    'riesgo', 'escenario', 'nombre_riesgo', 'escenario_riesgo', 'nombre_escenario'
-  ], null)
+    'riesgo',
+    'escenario',
+    'nombre_riesgo',
+    'escenario_riesgo',
+    'nombre_escenario'
+  ])
 
   const idActual = primerValor(riesgo, [
-    'id', 'riesgo_id', 'id_riesgo', 'codigo'
-  ], null)
+    'id',
+    'riesgo_id',
+    'id_riesgo',
+    'codigo'
+  ])
 
   const nombreActual = primerValor(riesgo, [
-    'nombre_escenario', 'nombre', 'titulo', 'escenario', 'escenario_riesgo', 'resumen'
-  ], null)
+    'nombre_escenario',
+    'nombre',
+    'titulo',
+    'escenario',
+    'escenario_riesgo',
+    'resumen'
+  ])
 
   if (idRiesgo !== null && idActual !== null) {
     return String(idRiesgo) === String(idActual)
   }
 
   if (nombreRiesgo && nombreActual) {
-    const nombreRecomendacion = normalizarTextoComparacion(nombreRiesgo)
-    const nombreEscenario = normalizarTextoComparacion(nombreActual)
-    return nombreRecomendacion === nombreEscenario ||
-      nombreRecomendacion.includes(nombreEscenario) ||
-      nombreEscenario.includes(nombreRecomendacion)
+    const a = normalizarTextoComparacion(nombreRiesgo)
+    const b = normalizarTextoComparacion(nombreActual)
+
+    return a === b || a.includes(b) || b.includes(a)
   }
 
-  // Si CLARA IA relaciona la recomendación con una vulnerabilidad,
-  // se utiliza esa relación para asignarla al escenario correcto.
   const vulnerabilidadRecomendacion = primerValor(recomendacion, [
-    'vulnerabilidad', 'vulnerabilidad_relacionada',
-    'vulnerabilidad_asociada', 'debilidad'
-  ], null)
+    'vulnerabilidad',
+    'vulnerabilidad_relacionada',
+    'vulnerabilidad_asociada',
+    'debilidad'
+  ])
 
   const vulnerabilidadRiesgo = primerValor(riesgo, [
-    'vulnerabilidad', 'vulnerabilidad_principal',
-    'debilidad', 'debilidad_identificada'
-  ], null)
+    'vulnerabilidad',
+    'vulnerabilidad_principal',
+    'debilidad',
+    'debilidad_identificada'
+  ])
 
   if (vulnerabilidadRecomendacion && vulnerabilidadRiesgo) {
-    const vulnerabilidadA = normalizarTextoComparacion(vulnerabilidadRecomendacion)
-    const vulnerabilidadB = normalizarTextoComparacion(vulnerabilidadRiesgo)
+    const a = normalizarTextoComparacion(vulnerabilidadRecomendacion)
+    const b = normalizarTextoComparacion(vulnerabilidadRiesgo)
 
-    return vulnerabilidadA === vulnerabilidadB ||
-      vulnerabilidadA.includes(vulnerabilidadB) ||
-      vulnerabilidadB.includes(vulnerabilidadA)
+    return a === b || a.includes(b) || b.includes(a)
   }
 
-  // Si el análisis devuelve exactamente una recomendación por escenario
-  // y no incluye un identificador, se conserva el orden de CLARA IA.
   if (cantidadRecomendaciones === total && total > 1) {
     return indice === recomendacion.__indiceAsignacion
   }
@@ -928,134 +1061,81 @@ function recomendacionCorresponde(recomendacion, riesgo, indice, total, cantidad
   return total === 1
 }
 
-function obtenerRecomendacionesDelRiesgo(riesgo, contenido, indice, total, evaluacion = null) {
+function obtenerRecomendacionesDelRiesgo(
+  riesgo,
+  contenido,
+  indice,
+  total,
+  evaluacion = null
+) {
   const propias = primerValor(riesgo, [
-    'recomendaciones_de_tratamiento', 'recomendaciones_tratamiento',
-    'tratamientos', 'recomendaciones', 'recomendaciones_ia',
-    'acciones_recomendadas', 'medidas_recomendadas',
-    'controles_recomendados', 'planes_tratamiento',
-    'tratamiento_recomendado', 'plan_de_tratamiento',
+    'recomendaciones_de_tratamiento',
+    'recomendaciones_tratamiento',
+    'tratamientos',
+    'recomendaciones',
+    'recomendaciones_ia',
+    'acciones_recomendadas',
+    'medidas_recomendadas',
+    'controles_recomendados',
+    'planes_tratamiento',
+    'tratamiento_recomendado',
+    'plan_de_tratamiento',
     'acciones_de_tratamiento'
-  ], null)
+  ])
 
   const listaPropia = normalizarLista(propias)
+
   if (listaPropia.length) return listaPropia
 
-  const recomendaciones = extraerRecomendacionesGenerales(contenido, evaluacion)
+  const recomendaciones = extraerRecomendacionesGenerales(
+    contenido,
+    evaluacion
+  )
 
-  // Primero se seleccionan las recomendaciones con relación explícita
-  // por ID, nombre del escenario o vulnerabilidad.
   const relacionadas = recomendaciones.filter(item => {
-    if (!item || typeof item !== 'object') return total === 1
+    if (!item || typeof item !== 'object') {
+      return total === 1
+    }
 
-    const tieneRelacion = primerValor(item, [
-      'riesgo_id', 'id_riesgo', 'escenario_id', 'id_escenario',
-      'riesgo', 'escenario', 'nombre_riesgo', 'escenario_riesgo', 'nombre_escenario',
-      'vulnerabilidad', 'vulnerabilidad_relacionada',
-      'vulnerabilidad_asociada', 'debilidad'
-    ], null)
+    const relacion = primerValor(item, [
+      'riesgo_id',
+      'id_riesgo',
+      'escenario_id',
+      'id_escenario',
+      'riesgo',
+      'escenario',
+      'nombre_riesgo',
+      'escenario_riesgo',
+      'nombre_escenario',
+      'vulnerabilidad',
+      'vulnerabilidad_relacionada',
+      'vulnerabilidad_asociada',
+      'debilidad'
+    ])
 
-    return tieneRelacion !== null &&
-      recomendacionCorresponde(item, riesgo, indice, total, recomendaciones.length)
+    return relacion !== null &&
+      recomendacionCorresponde(
+        item,
+        riesgo,
+        indice,
+        total,
+        recomendaciones.length
+      )
   })
 
   if (relacionadas.length) return relacionadas
 
-  // Si no hay referencias explícitas, pero existe una recomendación por
-  // escenario, se asigna por posición para no dejar la vista vacía.
   if (recomendaciones.length === total && total > 1) {
-    const recomendacion = recomendaciones[indice]
-    return recomendacion ? [recomendacion] : []
+    return recomendaciones[indice] ? [recomendaciones[indice]] : []
   }
 
-  // Para una sola recomendación general y varios riesgos, se evita
-  // duplicarla arbitrariamente en todos los escenarios.
   return total === 1 ? recomendaciones : []
 }
 
-function normalizarTratamientos(riesgo, idRiesgo, contenido, indiceRiesgo, totalRiesgos, evaluacion = null) {
-  const originales = obtenerRecomendacionesDelRiesgo(
-    riesgo,
-    contenido,
-    indiceRiesgo,
-    totalRiesgos,
-    evaluacion
-  )
-
-  return originales.map((original, indice) => {
-    // Algunas respuestas de CLARA IA llegan como objetos y otras como
-    // cadenas que contienen JSON. Se convierten ambas al mismo formato.
-    const valorParseado = parsearJSON(original)
-    const item = valorParseado && typeof valorParseado === 'object' && !Array.isArray(valorParseado)
-      ? valorParseado
-      : typeof valorParseado === 'string'
-        ? { solucion: valorParseado }
-        : {}
-
-    const idOriginal = primerValor(
-      item,
-      ['id', 'tratamiento_id', 'recomendacion_id', 'codigo'],
-      indice + 1
-    )
-
-    const confianza = primerValor(
-      item,
-      ['confianza', 'confianza_ia', 'porcentaje_confianza'],
-      null
-    )
-
-    const solucion = primerValor(item, [
-      'solucion', 'solución', 'recomendacion', 'recomendación',
-      'accion', 'acción', 'medida', 'tratamiento', 'control',
-      'titulo', 'título', 'nombre'
-    ], null)
-
-    const vulnerabilidad = primerValor(item, [
-      'vulnerabilidad', 'vulnerabilidad_relacionada',
-      'vulnerabilidad_asociada', 'debilidad'
-    ], null)
-
-    const descripcionAdicional = primerValor(item, [
-      'descripcion', 'descripción', 'detalle', 'justificacion',
-      'justificación', 'objetivo', 'fundamento'
-    ], null)
-
-    let descripcion = descripcionAdicional
-      ? texto(descripcionAdicional, '')
-      : 'Acción recomendada por CLARA IA para tratar el riesgo identificado.'
-
-    return {
-      id: `${idRiesgo}-tratamiento-${idOriginal}-${indice}`,
-      titulo: texto(solucion, 'Recomendación de CLARA IA'),
-      descripcion,
-      vulnerabilidad: texto(vulnerabilidad, ''),
-      prioridad: normalizarPrioridad(
-        primerValor(item, ['prioridad', 'nivel_prioridad'], null),
-        primerValor(riesgo, ['nivel_riesgo', 'nivel', 'clasificacion'], null)
-      ),
-      confianza: confianza === null ? null : Number(confianza),
-      esfuerzo: texto(
-        primerValor(item, ['esfuerzo', 'esfuerzo_estimado', 'recursos'], null),
-        'No especificado'
-      ),
-      plazo: texto(
-        primerValor(item, ['plazo', 'plazo_sugerido', 'tiempo_estimado'], null),
-        'No especificado'
-      ),
-      responsable: '',
-      cargo: '',
-      fecha: '',
-      observaciones: '',
-      estado: 'Pendiente'
-    }
-  })
-}
-
-// Obtiene el nombre real del escenario con el mismo criterio que el
-// "Centro de resultados": primero nombre_escenario, descarta nombres
-// genéricos y, como último recurso, usa la amenaza.
 function obtenerNombreRealRiesgo(riesgo) {
-  if (!riesgo || typeof riesgo !== 'object') return 'Riesgo sin nombre'
+  if (!riesgo || typeof riesgo !== 'object') {
+    return 'Riesgo sin nombre'
+  }
 
   const posiblesNombres = [
     riesgo.nombre_escenario,
@@ -1080,14 +1160,17 @@ function obtenerNombreRealRiesgo(riesgo) {
     if (typeof nombre !== 'string' || !nombre.trim()) continue
 
     const limpio = nombre.trim()
+
     if (!nombresGenericos.includes(limpio.toLocaleLowerCase('es'))) {
       return limpio
     }
   }
 
   const amenaza = primerValor(riesgo, [
-    'amenaza', 'amenaza_principal', 'amenaza_identificada'
-  ], null)
+    'amenaza',
+    'amenaza_principal',
+    'amenaza_identificada'
+  ])
 
   if (typeof amenaza === 'string' && amenaza.trim()) {
     return `Riesgo asociado a ${amenaza.trim()}`
@@ -1096,99 +1179,406 @@ function obtenerNombreRealRiesgo(riesgo) {
   return 'Riesgo sin nombre'
 }
 
+function normalizarTratamientos(
+  riesgo,
+  riesgoClave,
+  evaluacion,
+  contenido,
+  indiceRiesgo,
+  totalRiesgos
+) {
+  const originales = obtenerRecomendacionesDelRiesgo(
+    riesgo,
+    contenido,
+    indiceRiesgo,
+    totalRiesgos,
+    evaluacion
+  )
+
+  return originales.map((original, indice) => {
+    const parseado = parsearJSON(original)
+
+    const item = parseado && typeof parseado === 'object' && !Array.isArray(parseado)
+      ? parseado
+      : typeof parseado === 'string'
+        ? { solucion: parseado }
+        : {}
+
+    const solucion = primerValor(item, [
+      'solucion',
+      'solución',
+      'recomendacion',
+      'recomendación',
+      'accion',
+      'acción',
+      'medida',
+      'tratamiento',
+      'control',
+      'titulo',
+      'título',
+      'nombre'
+    ])
+
+    const idOriginal = primerValor(item, [
+      'id',
+      'tratamiento_id',
+      'recomendacion_id',
+      'codigo'
+    ])
+
+    const titulo = texto(solucion, 'Recomendación de CLARA IA')
+
+    // La clave se basa en el identificador de la IA o en el título.
+    // Así se mantiene estable al volver a consultar la evaluación.
+    const tratamientoClave = idOriginal !== null
+      ? String(idOriginal)
+      : generarClave(titulo, `recomendacion-${indice + 1}`)
+
+    const vulnerabilidad = primerValor(item, [
+      'vulnerabilidad',
+      'vulnerabilidad_relacionada',
+      'vulnerabilidad_asociada',
+      'debilidad'
+    ])
+
+    const descripcionAdicional = primerValor(item, [
+      'descripcion',
+      'descripción',
+      'detalle',
+      'justificacion',
+      'justificación',
+      'objetivo',
+      'fundamento'
+    ])
+
+    const confianza = primerValor(item, [
+      'confianza',
+      'confianza_ia',
+      'porcentaje_confianza'
+    ])
+
+    return {
+      id: `${evaluacion.id}-${riesgoClave}-${tratamientoClave}`,
+      dbId: null,
+      evaluacionRiesgoId: Number(evaluacion.id),
+      riesgoClave,
+      riesgoNombre: obtenerNombreRealRiesgo(riesgo),
+      tratamientoClave,
+      titulo,
+      descripcion: descripcionAdicional
+        ? texto(descripcionAdicional, '')
+        : 'Acción recomendada por CLARA IA para tratar el riesgo identificado.',
+      vulnerabilidad: texto(vulnerabilidad, ''),
+      prioridad: normalizarPrioridad(
+        primerValor(item, ['prioridad', 'nivel_prioridad']),
+        primerValor(riesgo, ['nivel_riesgo', 'nivel', 'clasificacion'])
+      ),
+      confianza: confianza === null ? null : Number(confianza),
+      esfuerzo: texto(
+        primerValor(item, ['esfuerzo', 'esfuerzo_estimado', 'recursos']),
+        'No especificado'
+      ),
+      plazo: texto(
+        primerValor(item, ['plazo', 'plazo_sugerido', 'tiempo_estimado']),
+        'No especificado'
+      ),
+      responsable: '',
+      cargo: '',
+      fecha: '',
+      observaciones: '',
+      estado: 'Pendiente',
+      origen: 'IA'
+    }
+  })
+}
+
 function normalizarRiesgo(original, evaluacion, contenido, indice, total) {
   const riesgo = parsearJSON(original) || {}
-  const idEvaluacion = primerValor(evaluacion, ['id', 'evaluacion_id', 'id_evaluacion'], 'evaluacion')
-  const idOriginal = primerValor(riesgo, ['id', 'riesgo_id', 'id_riesgo', 'codigo'], indice + 1)
-  const id = `${idEvaluacion}-riesgo-${idOriginal}-${indice}`
-  const impacto = primerValor(riesgo, ['impacto', 'nivel_impacto', 'impacto_global'], null)
-  const probabilidad = primerValor(riesgo, ['probabilidad', 'nivel_probabilidad'], null)
-  const nivel = primerValor(riesgo, ['nivel_riesgo', 'resultado_riesgo', 'nivel', 'clasificacion'], null)
+
+  const idEvaluacion = Number(
+    primerValor(evaluacion, ['id', 'evaluacion_id', 'id_evaluacion'])
+  )
+
+  if (!idEvaluacion) {
+    console.warn('Evaluación sin ID válido:', evaluacion)
+    return null
+  }
+
   const nombre = obtenerNombreRealRiesgo(riesgo)
+
+  const codigoOriginal = primerValor(riesgo, [
+    'codigo',
+    'codigo_riesgo',
+    'id',
+    'riesgo_id',
+    'id_riesgo'
+  ])
+
+  // La clave del riesgo debe mantenerse estable.
+  const riesgoClave = codigoOriginal !== null
+    ? String(codigoOriginal)
+    : generarClave(nombre, `riesgo-${indice + 1}`)
+
+  const id = `${idEvaluacion}-${riesgoClave}`
+
+  const impacto = primerValor(riesgo, [
+    'impacto',
+    'nivel_impacto',
+    'impacto_global'
+  ])
+
+  const probabilidad = primerValor(riesgo, [
+    'probabilidad',
+    'nivel_probabilidad'
+  ])
+
+  const nivel = primerValor(riesgo, [
+    'nivel_riesgo',
+    'resultado_riesgo',
+    'nivel',
+    'clasificacion'
+  ])
+
   return {
     id,
-    codigo: texto(primerValor(riesgo, ['codigo', 'codigo_riesgo'], `RSG-${idEvaluacion}-${indice + 1}`)),
-    nombre: texto(nombre),
-    descripcion: texto(primerValor(riesgo, [
-      'descripcion', 'descripcion_escenario', 'descripcion_riesgo',
-      'detalle', 'explicacion', 'escenario_riesgo', 'resumen'
-    ], null), 'Sin descripción proporcionada por CLARA IA.'),
-    activo: texto(primerValor(riesgo, ['activo', 'nombre_activo', 'activo_afectado'], primerValor(evaluacion, ['nombre_activo'], null)), 'Activo no especificado'),
+    evaluacionRiesgoId: idEvaluacion,
+    riesgoClave,
+    codigo: texto(
+      primerValor(riesgo, ['codigo', 'codigo_riesgo'], `RSG-${idEvaluacion}-${indice + 1}`)
+    ),
+    nombre,
+    descripcion: texto(
+      primerValor(riesgo, [
+        'descripcion',
+        'descripcion_escenario',
+        'descripcion_riesgo',
+        'detalle',
+        'explicacion',
+        'escenario_riesgo',
+        'resumen'
+      ]),
+      'Sin descripción proporcionada por CLARA IA.'
+    ),
+    activo: texto(
+      primerValor(
+        riesgo,
+        ['activo', 'nombre_activo', 'activo_afectado'],
+        primerValor(evaluacion, ['nombre_activo'])
+      ),
+      'Activo no especificado'
+    ),
     nivel: normalizarNivel(nivel),
-    impacto: texto(typeof impacto === 'object' ? primerValor(impacto, ['nivel', 'valor', 'clasificacion', 'puntuacion'], null) : impacto),
-    probabilidad: texto(typeof probabilidad === 'object' ? primerValor(probabilidad, ['nivel', 'valor', 'clasificacion', 'puntuacion'], null) : probabilidad),
-    area: texto(primerValor(riesgo, ['area', 'area_responsable', 'departamento'], primerValor(evaluacion, ['area'], null))),
-    amenaza: texto(primerValor(riesgo, ['amenaza', 'amenaza_principal', 'amenaza_identificada'], null)),
-    vulnerabilidad: texto(primerValor(riesgo, ['vulnerabilidad', 'vulnerabilidad_principal', 'debilidad'], null)),
-    resultado: primerValor(riesgo, ['resultado', 'resultado_riesgo', 'valor_riesgo', 'puntaje'], null),
-    tratamientos: normalizarTratamientos(riesgo, id, contenido, indice, total, evaluacion)
+    impacto: texto(
+      typeof impacto === 'object'
+        ? primerValor(impacto, ['nivel', 'valor', 'clasificacion', 'puntuacion'])
+        : impacto
+    ),
+    probabilidad: texto(
+      typeof probabilidad === 'object'
+        ? primerValor(probabilidad, ['nivel', 'valor', 'clasificacion', 'puntuacion'])
+        : probabilidad
+    ),
+    area: texto(
+      primerValor(
+        riesgo,
+        ['area', 'area_responsable', 'departamento'],
+        primerValor(evaluacion, ['area'])
+      )
+    ),
+    amenaza: texto(
+      primerValor(riesgo, [
+        'amenaza',
+        'amenaza_principal',
+        'amenaza_identificada'
+      ])
+    ),
+    vulnerabilidad: texto(
+      primerValor(riesgo, [
+        'vulnerabilidad',
+        'vulnerabilidad_principal',
+        'debilidad'
+      ])
+    ),
+    resultado: primerValor(riesgo, [
+      'resultado',
+      'resultado_riesgo',
+      'valor_riesgo',
+      'puntaje'
+    ]),
+    tratamientos: normalizarTratamientos(
+      riesgo,
+      riesgoClave,
+      evaluacion,
+      contenido,
+      indice,
+      total
+    )
   }
 }
 
-function obtenerAsignacionesGuardadas() {
-  try {
-    const guardado = localStorage.getItem(STORAGE_KEY)
-    if (!guardado) return {}
-    const datos = JSON.parse(guardado)
-    return datos && typeof datos === 'object' && !Array.isArray(datos) ? datos : {}
-  } catch (error) {
-    console.error('Error leyendo asignaciones:', error)
-    return {}
+// Convierte una fila de PostgreSQL al formato utilizado por Vue.
+function normalizarTratamientoGuardado(registro) {
+  const fechaLimite = registro.fecha_limite
+    ? String(registro.fecha_limite).slice(0, 10)
+    : ''
+
+  return {
+    id: null,
+    dbId: Number(registro.id),
+    evaluacionRiesgoId: Number(registro.evaluacion_riesgo_id),
+    riesgoClave: String(registro.riesgo_clave),
+    riesgoNombre: registro.riesgo_nombre,
+    tratamientoClave: String(registro.tratamiento_clave),
+    titulo: registro.titulo,
+    descripcion: registro.descripcion || '',
+    vulnerabilidad: registro.vulnerabilidad || '',
+    responsable: registro.responsable || '',
+    cargo: registro.cargo || '',
+    fecha: fechaLimite,
+    prioridad: registro.prioridad || 'Media',
+    observaciones: registro.observaciones || '',
+    estado: registro.estado || 'Asignado',
+    origen: registro.origen || 'IA',
+    fechaAsignacion: registro.fecha_asignacion || null,
+    fechaActualizacion: registro.fecha_actualizacion || null,
+    fechaCompletado: registro.fecha_completado || null,
+    confianza: null,
+    esfuerzo: 'No especificado',
+    plazo: 'No especificado'
   }
 }
 
-function fusionarAsignaciones(lista) {
-  const guardadas = obtenerAsignacionesGuardadas()
-  return lista.map(riesgo => ({
-    ...riesgo,
-    tratamientos: riesgo.tratamientos.map(item => ({
-      ...item,
-      ...(guardadas[item.id] || {})
-    }))
-  }))
+// Une las recomendaciones de CLARA IA con los registros persistidos.
+function fusionarTratamientos(listaRiesgos, registrosGuardados) {
+  const guardados = registrosGuardados.map(normalizarTratamientoGuardado)
+
+  return listaRiesgos.map(riesgo => {
+    const tratamientosIA = riesgo.tratamientos.map(tratamiento => {
+      const guardado = guardados.find(item =>
+        item.evaluacionRiesgoId === riesgo.evaluacionRiesgoId &&
+        item.riesgoClave === String(riesgo.riesgoClave) &&
+        item.tratamientoClave === String(tratamiento.tratamientoClave)
+      )
+
+      if (!guardado) return tratamiento
+
+      return {
+        ...tratamiento,
+        ...guardado,
+        id: tratamiento.id
+      }
+    })
+
+    // Agrega los tratamientos manuales que existen en PostgreSQL.
+    const manuales = guardados
+      .filter(item =>
+        item.evaluacionRiesgoId === riesgo.evaluacionRiesgoId &&
+        item.riesgoClave === String(riesgo.riesgoClave) &&
+        item.origen.toLowerCase() === 'manual'
+      )
+      .filter(item =>
+        !tratamientosIA.some(t =>
+          t.tratamientoClave === item.tratamientoClave
+        )
+      )
+      .map(item => ({
+        ...item,
+        id: `manual-${item.dbId}`
+      }))
+
+    return {
+      ...riesgo,
+      tratamientos: [...tratamientosIA, ...manuales]
+    }
+  })
 }
 
 async function cargarDatos() {
   if (cargando.value) return
+
   cargando.value = true
   errorCarga.value = ''
   notice.value = ''
+
   try {
-    const token = obtenerToken()
-    if (!token) throw new Error('No se encontró el token de autenticación. Inicia sesión nuevamente.')
-    const respuesta = await fetch(API_URL, {
-      method: 'GET',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
-    })
-    const datos = await respuesta.json().catch(() => ({}))
-    if (!respuesta.ok) {
-      if (respuesta.status === 401 || respuesta.status === 403) throw new Error('Tu sesión no es válida o no tienes permiso para consultar estas evaluaciones.')
-      throw new Error(datos.mensaje || datos.error || `Error del servidor: ${respuesta.status}`)
-    }
-    const evaluaciones = extraerEvaluaciones(datos)
+    const headers = obtenerHeaders()
+
+    const [respuestaEvaluaciones, respuestaTratamientos] = await Promise.all([
+      fetch(`${API_BASE}/evaluaciones-riesgos`, {
+        method: 'GET',
+        headers
+      }),
+      fetch(`${API_BASE}/tratamientos`, {
+        method: 'GET',
+        headers
+      })
+    ])
+
+    const [datosEvaluaciones, datosTratamientos] = await Promise.all([
+      procesarRespuesta(respuestaEvaluaciones),
+      procesarRespuesta(respuestaTratamientos)
+    ])
+
+    const evaluaciones = extraerEvaluaciones(datosEvaluaciones)
+
+    // El controlador debe devolver un arreglo en datos.tratamientos.
+    const registrosGuardados = Array.isArray(datosTratamientos)
+      ? datosTratamientos
+      : datosTratamientos.tratamientos ||
+        datosTratamientos.data ||
+        []
+
     const nuevos = []
+
     evaluaciones.forEach((evaluacion, indiceEvaluacion) => {
       const contenido = extraerContenidoIA(evaluacion)
       const escenarios = extraerRiesgos(contenido)
+
       escenarios.forEach((escenario, indice) => {
-        nuevos.push(normalizarRiesgo(escenario, evaluacion, contenido, indice, escenarios.length))
+        const riesgo = normalizarRiesgo(
+          escenario,
+          evaluacion,
+          contenido,
+          indice,
+          escenarios.length
+        )
+
+        if (riesgo) nuevos.push(riesgo)
       })
-      console.log(`Evaluación ${indiceEvaluacion + 1}:`, { evaluacion, contenido, escenarios })
+
+      console.log(`Evaluación ${indiceEvaluacion + 1}:`, {
+        evaluacion,
+        contenido,
+        escenarios
+      })
     })
-    riesgos.value = fusionarAsignaciones(nuevos)
+
+    riesgos.value = fusionarTratamientos(
+      nuevos,
+      registrosGuardados
+    )
+
     if (riesgoSeleccionado.value) {
-      riesgoSeleccionado.value = riesgos.value.find(r => r.id === riesgoSeleccionado.value.id) || riesgos.value[0] || null
+      riesgoSeleccionado.value =
+        riesgos.value.find(r => r.id === riesgoSeleccionado.value.id) ||
+        riesgos.value[0] ||
+        null
     } else {
       riesgoSeleccionado.value = riesgos.value[0] || null
     }
+
     editando.value = null
+
     notice.value = riesgos.value.length
-      ? `Se cargaron ${riesgos.value.length} escenarios de riesgo desde las evaluaciones de CLARA IA.`
+      ? `Se cargaron ${riesgos.value.length} escenarios y sus tratamientos guardados en PostgreSQL.`
       : 'Las evaluaciones se consultaron, pero no contienen escenarios de riesgo reconocibles.'
-    console.log('RIESGOS Y TRATAMIENTOS NORMALIZADOS:', riesgos.value)
+
+    console.log('RIESGOS Y TRATAMIENTOS:', riesgos.value)
+    console.log('TRATAMIENTOS DE POSTGRESQL:', registrosGuardados)
+
   } catch (error) {
-    console.error('Error consultando evaluaciones:', error)
-    errorCarga.value = error.message || 'No fue posible consultar las evaluaciones.'
+    console.error('Error consultando información:', error)
+    errorCarga.value = error.message || 'No fue posible consultar la información.'
   } finally {
     cargando.value = false
   }
@@ -1196,73 +1586,175 @@ async function cargarDatos() {
 
 const riesgosFiltrados = computed(() => {
   const consulta = busqueda.value.toLocaleLowerCase('es').trim()
+
   return riesgos.value.filter(riesgo => {
-    const coincideTexto = !consulta || `${riesgo.nombre} ${riesgo.codigo} ${riesgo.area} ${riesgo.activo}`.toLocaleLowerCase('es').includes(consulta)
-    const coincideFiltro = filtroActual.value === 'todos' ||
-      (filtroActual.value === 'critico' && claseNivel(riesgo.nivel) === 'critico') ||
-      (filtroActual.value === 'pendientes' && riesgo.tratamientos.some(item => item.estado === 'Pendiente'))
+    const coincideTexto = !consulta ||
+      `${riesgo.nombre} ${riesgo.codigo} ${riesgo.area} ${riesgo.activo}`
+        .toLocaleLowerCase('es')
+        .includes(consulta)
+
+    const coincideFiltro =
+      filtroActual.value === 'todos' ||
+      (
+        filtroActual.value === 'critico' &&
+        claseNivel(riesgo.nivel) === 'critico'
+      ) ||
+      (
+        filtroActual.value === 'pendientes' &&
+        riesgo.tratamientos.some(item => item.estado === 'Pendiente')
+      )
+
     return coincideTexto && coincideFiltro
   })
 })
 
-const todosLosTratamientos = computed(() => riesgos.value.flatMap(r => r.tratamientos))
-const totalTratamientos = computed(() => todosLosTratamientos.value.length)
-const tratamientosPendientes = computed(() => todosLosTratamientos.value.filter(x => x.estado === 'Pendiente').length)
-const tratamientosAsignados = computed(() => todosLosTratamientos.value.filter(x => x.estado === 'Asignado').length)
-const tratamientosEnEjecucion = computed(() => todosLosTratamientos.value.filter(x => x.estado === 'En ejecución').length)
-const tratamientosCompletados = computed(() => todosLosTratamientos.value.filter(x => x.estado === 'Completado').length)
-const porcentajeCompletado = computed(() => totalTratamientos.value ? Math.round(tratamientosCompletados.value / totalTratamientos.value * 100) : 0)
+const todosLosTratamientos = computed(() =>
+  riesgos.value.flatMap(r => r.tratamientos)
+)
+
+const totalTratamientos = computed(() =>
+  todosLosTratamientos.value.length
+)
+
+const tratamientosPendientes = computed(() =>
+  todosLosTratamientos.value.filter(x => x.estado === 'Pendiente').length
+)
+
+const tratamientosAsignados = computed(() =>
+  todosLosTratamientos.value.filter(x => x.estado === 'Asignado').length
+)
+
+const tratamientosEnEjecucion = computed(() =>
+  todosLosTratamientos.value.filter(x => x.estado === 'En ejecución').length
+)
+
+const tratamientosCompletados = computed(() =>
+  todosLosTratamientos.value.filter(x => x.estado === 'Completado').length
+)
+
+const porcentajeCompletado = computed(() =>
+  totalTratamientos.value
+    ? Math.round(
+        tratamientosCompletados.value /
+        totalTratamientos.value * 100
+      )
+    : 0
+)
 
 function claseNivel(nivel) {
-  return String(nivel || '').toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  return String(nivel || '')
+    .toLocaleLowerCase('es')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
 }
+
 function claseEstado(estado) {
-  return String(estado || '').toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-')
+  return String(estado || '')
+    .toLocaleLowerCase('es')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, '-')
 }
+
 function iniciales(nombre) {
   if (!nombre) return '?'
-  return nombre.trim().split(/\s+/).slice(0, 2).map(p => p.charAt(0).toUpperCase()).join('')
+
+  return nombre
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(p => p.charAt(0).toUpperCase())
+    .join('')
 }
+
 function formatearFecha(fecha) {
   if (!fecha) return 'Sin definir'
+
   const partes = fecha.split('-')
-  return partes.length === 3 ? `${partes[2]}/${partes[1]}/${partes[0]}` : fecha
+
+  return partes.length === 3
+    ? `${partes[2]}/${partes[1]}/${partes[0]}`
+    : fecha
 }
+
 function estaVencido(tratamiento) {
-  if (!tratamiento.fecha || tratamiento.estado === 'Completado') return false
-  const hoy = new Date(); hoy.setHours(0, 0, 0, 0)
+  if (!tratamiento.fecha || tratamiento.estado === 'Completado') {
+    return false
+  }
+
+  const hoy = new Date()
+  hoy.setHours(0, 0, 0, 0)
+
   return new Date(`${tratamiento.fecha}T00:00:00`) < hoy
 }
+
 function textoFecha(tratamiento) {
   if (!tratamiento.fecha) return 'Sin fecha límite'
-  return estaVencido(tratamiento) ? 'Fecha vencida' : 'Fecha objetivo'
+
+  return estaVencido(tratamiento)
+    ? 'Fecha vencida'
+    : 'Fecha objetivo'
 }
+
 function conteoPendiente(riesgo) {
-  return riesgo.tratamientos.filter(item => item.estado === 'Pendiente').length
+  return riesgo.tratamientos.filter(
+    item => item.estado === 'Pendiente'
+  ).length
 }
+
 function progresoRiesgo(riesgo) {
   if (!riesgo.tratamientos.length) return 0
-  return Math.round(riesgo.tratamientos.filter(item => item.estado === 'Completado').length / riesgo.tratamientos.length * 100)
+
+  return Math.round(
+    riesgo.tratamientos.filter(
+      item => item.estado === 'Completado'
+    ).length /
+    riesgo.tratamientos.length * 100
+  )
 }
+
 function seleccionarRiesgo(riesgo) {
   riesgoSeleccionado.value = riesgo
   editando.value = null
   notice.value = ''
 }
-function clonarDatos(datos) { return JSON.parse(JSON.stringify(datos)) }
+
+function clonarDatos(datos) {
+  return JSON.parse(JSON.stringify(datos))
+}
+
 function abrirEdicion(tratamiento) {
-  editando.value = { ...clonarDatos(tratamiento), responsable: tratamiento.responsable || '', cargo: tratamiento.cargo || '', fecha: tratamiento.fecha || '', observaciones: tratamiento.observaciones || '' }
+  editando.value = {
+    ...clonarDatos(tratamiento),
+    responsable: tratamiento.responsable || '',
+    cargo: tratamiento.cargo || '',
+    fecha: tratamiento.fecha || '',
+    observaciones: tratamiento.observaciones || ''
+  }
+
   notice.value = ''
 }
 
 function crearTratamientoManual(riesgo) {
   if (!riesgo) return
+
+  const claveManual = `manual-${generarIdUnico()}`
+
   const nuevo = {
-    id: `${riesgo.id}-manual-${Date.now()}`,
+    id: `manual-${claveManual}`,
+    dbId: null,
+    evaluacionRiesgoId: riesgo.evaluacionRiesgoId,
+    riesgoClave: riesgo.riesgoClave,
+    riesgoNombre: riesgo.nombre,
+    tratamientoClave: claveManual,
     titulo: `Tratamiento para: ${riesgo.nombre}`,
-    descripcion: riesgo.descripcion && riesgo.descripcion !== 'Sin descripción proporcionada por CLARA IA.'
-      ? `Acción manual para tratar el riesgo identificado: ${riesgo.descripcion}`
-      : `Definir e implementar controles para tratar el riesgo: ${riesgo.nombre}`,
+    descripcion: riesgo.descripcion &&
+      riesgo.descripcion !== 'Sin descripción proporcionada por CLARA IA.'
+        ? `Acción manual para tratar el riesgo identificado: ${riesgo.descripcion}`
+        : `Definir e implementar controles para tratar el riesgo: ${riesgo.nombre}`,
+    vulnerabilidad: riesgo.vulnerabilidad !== 'No especificado'
+      ? riesgo.vulnerabilidad
+      : '',
     prioridad: normalizarPrioridad(riesgo.nivel, riesgo.nivel),
     confianza: null,
     esfuerzo: 'Por definir',
@@ -1274,84 +1766,214 @@ function crearTratamientoManual(riesgo) {
     estado: 'Pendiente',
     origen: 'Manual'
   }
+
   riesgo.tratamientos.push(nuevo)
+
   abrirEdicion(nuevo)
-  notice.value = 'Tratamiento manual creado. Completa los datos para asignarlo a una persona.'
+
+  notice.value = 'Tratamiento manual creado. Completa los datos para guardarlo y asignarlo.'
 }
 
-function cancelarEdicion() { editando.value = null }
+function cancelarEdicion() {
+  // Si era un tratamiento manual todavía no guardado,
+  // también lo retiramos de la pantalla.
+  const actual = editando.value
 
-function guardarAsignacion(tratamiento) {
-  if (!editando.value) return
-  const f = editando.value
-  if (!f.titulo?.trim()) return notice.value = 'Debes ingresar el nombre de la acción.'
-  if (!f.descripcion?.trim()) return notice.value = 'Debes ingresar la descripción del tratamiento.'
-  if (!f.responsable?.trim()) return notice.value = 'Debes indicar el nombre del responsable.'
-  if (!f.cargo?.trim()) return notice.value = 'Debes indicar el cargo o área del responsable.'
-  if (!f.fecha) return notice.value = 'Debes establecer una fecha límite.'
-  const fecha = new Date(`${f.fecha}T00:00:00`)
-  if (Number.isNaN(fecha.getTime())) return notice.value = 'La fecha límite no es válida.'
-  const actualizado = {
-    ...tratamiento,
-    titulo: f.titulo.trim(), descripcion: f.descripcion.trim(), prioridad: f.prioridad,
-    responsable: f.responsable.trim(), cargo: f.cargo.trim(), fecha: f.fecha,
-    observaciones: (f.observaciones || '').trim(),
-    estado: tratamiento.estado === 'Pendiente' ? 'Asignado' : tratamiento.estado,
-    fechaAsignacion: tratamiento.fechaAsignacion || new Date().toISOString()
+  if (actual && actual.origen === 'Manual' && !actual.dbId) {
+    riesgos.value = riesgos.value.map(riesgo => ({
+      ...riesgo,
+      tratamientos: riesgo.tratamientos.filter(
+        item => item.id !== actual.id
+      )
+    }))
+
+    if (riesgoSeleccionado.value) {
+      riesgoSeleccionado.value =
+        riesgos.value.find(r => r.id === riesgoSeleccionado.value.id) || null
+    }
   }
-  actualizarTratamiento(actualizado)
+
   editando.value = null
-  persistir()
-  notice.value = 'Tratamiento asignado y guardado en este navegador.'
 }
 
-function cambiarEstado(tratamiento, nuevoEstado) {
-  if (!['Pendiente', 'Asignado', 'En ejecución', 'Completado'].includes(tratamiento.estado)) return
-  if (nuevoEstado !== 'Completado' && !['Asignado', 'En ejecución'].includes(nuevoEstado)) return
-  const actualizado = {
-    ...tratamiento,
-    estado: nuevoEstado,
-    fechaActualizacion: new Date().toISOString(),
-    fechaCompletado: nuevoEstado === 'Completado' ? new Date().toISOString() : null
+async function guardarAsignacion(tratamiento) {
+  if (!editando.value || guardando.value) return
+
+  const f = editando.value
+
+  if (!f.titulo?.trim()) {
+    notice.value = 'Debes ingresar el nombre de la acción.'
+    return
   }
-  actualizarTratamiento(actualizado)
-  persistir()
-  notice.value = nuevoEstado === 'Completado' ? 'Tratamiento marcado como completado.' : `Estado actualizado: ${nuevoEstado}.`
+
+  if (!f.descripcion?.trim()) {
+    notice.value = 'Debes ingresar la descripción del tratamiento.'
+    return
+  }
+
+  if (!f.responsable?.trim()) {
+    notice.value = 'Debes indicar el nombre del responsable.'
+    return
+  }
+
+  if (!f.cargo?.trim()) {
+    notice.value = 'Debes indicar el cargo o área del responsable.'
+    return
+  }
+
+  if (!f.fecha) {
+    notice.value = 'Debes establecer una fecha límite.'
+    return
+  }
+
+  if (!tratamiento.evaluacionRiesgoId || !tratamiento.riesgoClave) {
+    notice.value = 'No se encontró la relación entre el tratamiento y su riesgo.'
+    return
+  }
+
+  const fecha = new Date(`${f.fecha}T00:00:00`)
+
+  if (Number.isNaN(fecha.getTime())) {
+    notice.value = 'La fecha límite no es válida.'
+    return
+  }
+
+  guardando.value = true
+  notice.value = ''
+  errorCarga.value = ''
+
+  try {
+    const estado = tratamiento.estado === 'Pendiente'
+      ? 'Asignado'
+      : tratamiento.estado
+
+    const payload = {
+      evaluacion_riesgo_id: tratamiento.evaluacionRiesgoId,
+      riesgo_clave: String(tratamiento.riesgoClave),
+      riesgo_nombre: tratamiento.riesgoNombre,
+      tratamiento_clave: String(tratamiento.tratamientoClave),
+      titulo: f.titulo.trim(),
+      descripcion: f.descripcion.trim(),
+      vulnerabilidad: tratamiento.vulnerabilidad || '',
+      responsable: f.responsable.trim(),
+      cargo: f.cargo.trim(),
+      fecha_limite: f.fecha,
+      prioridad: f.prioridad || 'Media',
+      observaciones: (f.observaciones || '').trim(),
+      estado,
+      origen: tratamiento.origen || 'IA'
+    }
+
+    const respuesta = await fetch(`${API_BASE}/tratamientos`, {
+      method: 'POST',
+      headers: obtenerHeaders(),
+      body: JSON.stringify(payload)
+    })
+
+    const datos = await procesarRespuesta(respuesta)
+
+    const registro = datos.tratamiento || datos.data || datos
+
+    const guardado = normalizarTratamientoGuardado(registro)
+
+    const actualizado = {
+      ...tratamiento,
+      ...guardado,
+      id: tratamiento.id,
+      dbId: guardado.dbId,
+      estado: guardado.estado
+    }
+
+    actualizarTratamiento(actualizado)
+
+    editando.value = null
+
+    notice.value = 'Tratamiento guardado correctamente en PostgreSQL.'
+
+  } catch (error) {
+    console.error('Error guardando tratamiento:', error)
+    notice.value = error.message || 'No fue posible guardar el tratamiento.'
+  } finally {
+    guardando.value = false
+  }
+}
+
+async function cambiarEstado(tratamiento, nuevoEstado) {
+  const estadosPermitidos = [
+    'Pendiente',
+    'Asignado',
+    'En ejecución',
+    'Completado'
+  ]
+
+  if (!estadosPermitidos.includes(nuevoEstado)) return
+
+  if (!tratamiento.dbId) {
+    notice.value = 'Primero debes guardar y asignar el tratamiento.'
+    return
+  }
+
+  if (guardando.value) return
+
+  guardando.value = true
+  notice.value = ''
+
+  try {
+    const respuesta = await fetch(
+      `${API_BASE}/tratamientos/${tratamiento.dbId}/estado`,
+      {
+        method: 'PATCH',
+        headers: obtenerHeaders(),
+        body: JSON.stringify({ estado: nuevoEstado })
+      }
+    )
+
+    const datos = await procesarRespuesta(respuesta)
+
+    const registro = datos.tratamiento || datos.data || datos
+
+    const actualizado = {
+      ...tratamiento,
+      estado: registro.estado || nuevoEstado,
+      fechaActualizacion: registro.fecha_actualizacion || new Date().toISOString(),
+      fechaCompletado: registro.fecha_completado || (
+        nuevoEstado === 'Completado' ? new Date().toISOString() : null
+      )
+    }
+
+    actualizarTratamiento(actualizado)
+
+    notice.value = nuevoEstado === 'Completado'
+      ? 'Tratamiento marcado como completado y guardado en PostgreSQL.'
+      : `Estado actualizado correctamente: ${nuevoEstado}.`
+
+  } catch (error) {
+    console.error('Error actualizando estado:', error)
+    notice.value = error.message || 'No fue posible actualizar el estado.'
+  } finally {
+    guardando.value = false
+  }
 }
 
 function actualizarTratamiento(actualizado) {
   riesgos.value = riesgos.value.map(riesgo => ({
     ...riesgo,
-    tratamientos: riesgo.tratamientos.map(item => item.id === actualizado.id ? actualizado : item)
+    tratamientos: riesgo.tratamientos.map(item =>
+      item.id === actualizado.id
+        ? actualizado
+        : item
+    )
   }))
-  if (riesgoSeleccionado.value) {
-    riesgoSeleccionado.value = riesgos.value.find(r => r.id === riesgoSeleccionado.value.id) || null
-  }
-}
 
-function persistir() {
-  try {
-    const asignaciones = {}
-    riesgos.value.forEach(riesgo => riesgo.tratamientos.forEach(item => {
-      if (item.estado !== 'Pendiente') {
-        asignaciones[item.id] = {
-          responsable: item.responsable, cargo: item.cargo, fecha: item.fecha,
-          observaciones: item.observaciones, estado: item.estado,
-          fechaAsignacion: item.fechaAsignacion || null,
-          fechaActualizacion: item.fechaActualizacion || null,
-          fechaCompletado: item.fechaCompletado || null
-        }
-      }
-    }))
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(asignaciones))
-  } catch (error) {
-    console.error('Error guardando asignaciones:', error)
-    notice.value = 'No se pudieron guardar los cambios en el navegador.'
+  if (riesgoSeleccionado.value) {
+    riesgoSeleccionado.value =
+      riesgos.value.find(r => r.id === riesgoSeleccionado.value.id) || null
   }
 }
 
 onMounted(cargarDatos)
 </script>
+
 
 
 <style scoped>

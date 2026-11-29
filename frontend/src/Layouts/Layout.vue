@@ -57,7 +57,7 @@
         <router-link to="/riesgos" class="nav-item">
           <span class="nav-icon">⚠</span>
           <span v-if="!sidebarCollapsed" class="nav-text">
-            Gestión de riesgos
+            Centro de Resultados
           </span>
         </router-link>
 

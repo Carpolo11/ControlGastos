@@ -6,7 +6,6 @@ const router = express.Router();
 const ActivoController = require('../controllers/ActivController');
 const verificarToken = require('../middlewares/authMiddleware');
 
-
 router.post(
   '/clasificar',
   verificarToken,
@@ -15,12 +14,36 @@ router.post(
 
 // ============================================
 // EVALUACIONES DE RIESGO
-// IMPORTANTE: ESTA RUTA DEBE IR ANTES DE /:id
 // ============================================
 router.get(
   '/evaluaciones-riesgos',
   verificarToken,
   ActivoController.listarEvaluacionesRiesgo
+);
+
+// ============================================
+// TRATAMIENTOS DE RIESGOS
+// ============================================
+
+// Consultar tratamientos guardados
+router.get(
+  '/tratamientos',
+  verificarToken,
+  ActivoController.listarTratamientos
+);
+
+// Crear o actualizar una asignación
+router.post(
+  '/tratamientos',
+  verificarToken,
+  ActivoController.guardarTratamiento
+);
+
+// Actualizar el estado de un tratamiento
+router.patch(
+  '/tratamientos/:id/estado',
+  verificarToken,
+  ActivoController.actualizarEstadoTratamiento
 );
 
 // ============================================

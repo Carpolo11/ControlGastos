@@ -13,6 +13,25 @@ const {
 
 
 // ============================================
+// CONSTANTES DE TRATAMIENTOS
+// ============================================
+
+const ESTADOS_TRATAMIENTO = [
+  'Pendiente',
+  'Asignado',
+  'En ejecución',
+  'Completado'
+];
+
+const PRIORIDADES_TRATAMIENTO = [
+  'Baja',
+  'Media',
+  'Alta',
+  'Crítica'
+];
+
+
+// ============================================
 // PREPARAR CLASIFICACIÓN CON IA
 // ============================================
 
@@ -72,19 +91,11 @@ function prepararActivo(body) {
     recuperacion
   } = body;
 
-  // ------------------------------------------
-  // VALIDAR IDENTIFICACIÓN
-  // ------------------------------------------
-
   if (!nombre_activo || !tipo_activo || !uso || !area) {
     throw new Error(
       'Debes completar los datos básicos del activo.'
     );
   }
-
-  // ------------------------------------------
-  // VALIDAR CONFIDENCIALIDAD
-  // ------------------------------------------
 
   if (
     !clasificacion ||
@@ -97,10 +108,6 @@ function prepararActivo(body) {
     );
   }
 
-  // ------------------------------------------
-  // VALIDAR INTEGRIDAD
-  // ------------------------------------------
-
   if (
     !quien_modifica ||
     !registro_cambios ||
@@ -112,10 +119,6 @@ function prepararActivo(body) {
     );
   }
 
-  // ------------------------------------------
-  // VALIDAR DISPONIBILIDAD
-  // ------------------------------------------
-
   if (
     !dependencia ||
     !impacto_disponibilidad ||
@@ -126,10 +129,6 @@ function prepararActivo(body) {
       'Debes completar las preguntas de disponibilidad.'
     );
   }
-
-  // ------------------------------------------
-  // CONSTRUIR ACTIVO
-  // ------------------------------------------
 
   return {
 
@@ -146,24 +145,20 @@ function prepararActivo(body) {
 
     responsable: body.responsable || null,
 
-    // Información que maneja el activo
     datos: Array.isArray(body.datos)
       ? body.datos
       : [],
 
-    // CONFIDENCIALIDAD
     clasificacion,
     acceso,
     control_acceso,
     impacto_confidencialidad,
 
-    // INTEGRIDAD
     quien_modifica,
     registro_cambios,
     validacion_datos,
     impacto_integridad,
 
-    // DISPONIBILIDAD
     dependencia,
     impacto_disponibilidad,
     copias,
@@ -175,14 +170,12 @@ function prepararActivo(body) {
     ubicacion_datos:
       body.ubicacion_datos || null,
 
-    // MATRIZ CIA
     impacto: {
       confidencialidad: impacto_confidencialidad,
       integridad: impacto_integridad,
       disponibilidad: impacto_disponibilidad
     },
 
-    // Información complementaria
     actualizaciones: registro_cambios
 
   };
@@ -197,10 +190,8 @@ async function registrarActivo(req, res) {
 
   try {
 
-    // 1. Preparar y validar la información
     const activo = prepararActivo(req.body);
 
-    // 2. Guardar activo en PostgreSQL
     const nuevoActivo = await ActivoModel.insertarActivo({
       ...activo,
       usuario_id: req.usuario.id
@@ -208,7 +199,6 @@ async function registrarActivo(req, res) {
 
     console.log('ACTIVO REGISTRADO:', nuevoActivo.id);
 
-    // 3. Iniciar evaluación de riesgos
     let evaluacionRiesgo = null;
     let estadoEvaluacion = 'pendiente';
 
@@ -226,7 +216,6 @@ async function registrarActivo(req, res) {
         );
       }
 
-      // 4. Guardar evaluación de riesgos
       evaluacionRiesgo =
         await ActivoModel.guardarEvaluacionRiesgo({
 
@@ -250,12 +239,10 @@ async function registrarActivo(req, res) {
         errorIA.message
       );
 
-      // El activo permanece registrado.
       estadoEvaluacion = 'pendiente';
 
     }
 
-    // 5. Responder al frontend
     return res.status(201).json({
 
       mensaje: 'Activo registrado correctamente.',
@@ -401,7 +388,6 @@ async function actualizarActivo(req, res) {
       });
     }
 
-    // Verificar que el activo pertenezca al usuario
     const activoExistente = await ActivoModel.obtenerActivoPorId(
       id,
       req.usuario.id
@@ -413,10 +399,8 @@ async function actualizarActivo(req, res) {
       });
     }
 
-    // Preparar información actualizada
     const datosActualizados = prepararActivo(req.body);
 
-    // Actualizar en PostgreSQL
     const activoActualizado = await ActivoModel.actualizarActivo(
       id,
       req.usuario.id,
@@ -542,7 +526,6 @@ async function clasificarActivo(req, res) {
     return res.status(200).json({
 
       ...resultado,
-
       descripcion
 
     });
@@ -788,6 +771,351 @@ async function listarEvaluacionesRiesgo(req, res) {
 
 
 // ============================================
+// LISTAR TRATAMIENTOS GUARDADOS
+// ============================================
+
+async function listarTratamientos(req, res) {
+
+  try {
+
+    const usuarioId = req.usuario.id;
+
+    const tratamientos =
+      await ActivoModel.obtenerTratamientosPorUsuario(usuarioId);
+
+    return res.status(200).json({
+
+      estado: 'exitoso',
+
+      mensaje: 'Tratamientos consultados correctamente.',
+
+      total: tratamientos.length,
+
+      tratamientos
+
+    });
+
+  } catch (error) {
+
+    console.error(
+      'ERROR AL CONSULTAR TRATAMIENTOS:',
+      error
+    );
+
+    return res.status(500).json({
+
+      estado: 'error',
+
+      mensaje: 'No fue posible consultar los tratamientos.',
+      detalle: error.message
+
+    });
+
+  }
+
+}
+
+
+// ============================================
+// GUARDAR O ACTUALIZAR UN TRATAMIENTO
+// ============================================
+
+async function guardarTratamiento(req, res) {
+
+  try {
+
+    const {
+
+      evaluacion_riesgo_id,
+      riesgo_clave,
+      riesgo_nombre,
+      tratamiento_clave,
+      titulo,
+      descripcion,
+      vulnerabilidad,
+      responsable,
+      cargo,
+      fecha_limite,
+      prioridad,
+      observaciones,
+      estado,
+      origen
+
+    } = req.body;
+
+    // ----------------------------------------
+    // VALIDAR EVALUACIÓN
+    // ----------------------------------------
+
+    const evaluacionId = Number(evaluacion_riesgo_id);
+
+    if (
+      !Number.isInteger(evaluacionId) ||
+      evaluacionId <= 0
+    ) {
+      return res.status(400).json({
+        error: 'Debes proporcionar el ID real de la evaluación de riesgos.'
+      });
+    }
+
+    // ----------------------------------------
+    // VALIDAR IDENTIFICADORES
+    // ----------------------------------------
+
+    if (
+      !riesgo_clave ||
+      !riesgo_nombre ||
+      !tratamiento_clave
+    ) {
+      return res.status(400).json({
+        error: 'Faltan los identificadores o el nombre del riesgo y tratamiento.'
+      });
+    }
+
+    // ----------------------------------------
+    // VALIDAR INFORMACIÓN
+    // ----------------------------------------
+
+    if (
+      !titulo ||
+      !String(titulo).trim() ||
+      !descripcion ||
+      !String(descripcion).trim()
+    ) {
+      return res.status(400).json({
+        error: 'El título y la descripción del tratamiento son obligatorios.'
+      });
+    }
+
+    if (
+      !responsable ||
+      !String(responsable).trim() ||
+      !cargo ||
+      !String(cargo).trim()
+    ) {
+      return res.status(400).json({
+        error: 'Debes indicar el responsable y su cargo.'
+      });
+    }
+
+    // ----------------------------------------
+    // VALIDAR FECHA
+    // ----------------------------------------
+
+    if (
+      !fecha_limite ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(fecha_limite) ||
+      Number.isNaN(Date.parse(`${fecha_limite}T00:00:00Z`))
+    ) {
+      return res.status(400).json({
+        error: 'Debes proporcionar una fecha límite válida en formato YYYY-MM-DD.'
+      });
+    }
+
+    // ----------------------------------------
+    // VALIDAR PRIORIDAD
+    // ----------------------------------------
+
+    const prioridadFinal = prioridad || 'Media';
+
+    if (!PRIORIDADES_TRATAMIENTO.includes(prioridadFinal)) {
+      return res.status(400).json({
+        error: 'La prioridad seleccionada no es válida.'
+      });
+    }
+
+    // ----------------------------------------
+    // VALIDAR ESTADO
+    // ----------------------------------------
+
+    const estadoFinal = estado || 'Asignado';
+
+    if (!ESTADOS_TRATAMIENTO.includes(estadoFinal)) {
+      return res.status(400).json({
+        error: 'El estado seleccionado no es válido.'
+      });
+    }
+
+    // ----------------------------------------
+    // PREPARAR DATOS
+    // ----------------------------------------
+
+    const tratamiento = {
+
+      evaluacion_riesgo_id: evaluacionId,
+
+      riesgo_clave: String(riesgo_clave).trim(),
+
+      riesgo_nombre: String(riesgo_nombre).trim(),
+
+      tratamiento_clave: String(tratamiento_clave).trim(),
+
+      titulo: String(titulo).trim(),
+
+      descripcion: String(descripcion).trim(),
+
+      vulnerabilidad: vulnerabilidad
+        ? String(vulnerabilidad).trim()
+        : null,
+
+      responsable: String(responsable).trim(),
+
+      cargo: String(cargo).trim(),
+
+      fecha_limite,
+
+      prioridad: prioridadFinal,
+
+      observaciones: observaciones
+        ? String(observaciones).trim()
+        : null,
+
+      estado: estadoFinal,
+
+      origen: origen === 'Manual' ? 'Manual' : 'IA'
+
+    };
+
+    // ----------------------------------------
+    // GUARDAR EN POSTGRESQL
+    // ----------------------------------------
+
+    const resultado =
+      await ActivoModel.guardarTratamiento(
+        tratamiento,
+        req.usuario.id
+      );
+
+    if (!resultado) {
+      return res.status(500).json({
+        error: 'No fue posible guardar el tratamiento.'
+      });
+    }
+
+    return res.status(200).json({
+
+      estado: 'exitoso',
+
+      mensaje: 'Tratamiento guardado correctamente en PostgreSQL.',
+
+      tratamiento: resultado
+
+    });
+
+  } catch (error) {
+
+    console.error(
+      'ERROR AL GUARDAR TRATAMIENTO:',
+      error
+    );
+
+    if (error.code === '23503') {
+      return res.status(404).json({
+        error: 'La evaluación de riesgos indicada no existe.'
+      });
+    }
+
+    return res.status(500).json({
+
+      estado: 'error',
+
+      error: 'No fue posible guardar el tratamiento.',
+
+      detalle: error.message
+
+    });
+
+  }
+
+}
+
+
+// ============================================
+// ACTUALIZAR ESTADO DE UN TRATAMIENTO
+// ============================================
+
+async function actualizarEstadoTratamiento(req, res) {
+
+  try {
+
+    const id = Number(req.params.id);
+
+    const { estado } = req.body;
+
+    // ----------------------------------------
+    // VALIDAR ID
+    // ----------------------------------------
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({
+        error: 'El identificador del tratamiento no es válido.'
+      });
+    }
+
+    // ----------------------------------------
+    // VALIDAR ESTADO
+    // ----------------------------------------
+
+    if (!ESTADOS_TRATAMIENTO.includes(estado)) {
+      return res.status(400).json({
+
+        error: 'Estado no válido.',
+
+        estados_permitidos: ESTADOS_TRATAMIENTO
+
+      });
+    }
+
+    // ----------------------------------------
+    // ACTUALIZAR EN POSTGRESQL
+    // ----------------------------------------
+
+    const tratamiento =
+      await ActivoModel.actualizarEstadoTratamiento(
+        id,
+        estado,
+        req.usuario.id
+      );
+
+    if (!tratamiento) {
+      return res.status(404).json({
+        error: 'No se encontró el tratamiento o no tienes permiso para modificarlo.'
+      });
+    }
+
+    return res.status(200).json({
+
+      estado: 'exitoso',
+
+      mensaje: 'Estado del tratamiento actualizado correctamente.',
+
+      tratamiento
+
+    });
+
+  } catch (error) {
+
+    console.error(
+      'ERROR AL ACTUALIZAR ESTADO:',
+      error
+    );
+
+    return res.status(500).json({
+
+      estado: 'error',
+
+      error: 'No fue posible actualizar el estado del tratamiento.',
+
+      detalle: error.message
+
+    });
+
+  }
+
+}
+
+
+// ============================================
 // EXPORTAR CONTROLADORES
 // ============================================
 
@@ -801,6 +1129,11 @@ module.exports = {
   actualizarActivo,
   eliminarActivo,
   evaluarRiesgoActivo,
-  listarEvaluacionesRiesgo
+  listarEvaluacionesRiesgo,
+
+  // TRATAMIENTOS
+  listarTratamientos,
+  guardarTratamiento,
+  actualizarEstadoTratamiento
 
 };
