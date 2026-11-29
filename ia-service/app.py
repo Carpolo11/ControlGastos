@@ -13,12 +13,15 @@ Funcionalidades:
 Uso:
     python app.py
 
-Servicio disponible en:
-    http://localhost:8000
+Servicio:
+    http://127.0.0.1:8000
 """
 
 import json
 import re
+import asyncio
+import logging
+
 from pathlib import Path
 
 import joblib
@@ -26,6 +29,7 @@ import uvicorn
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from extractor import extraer_atributos
 from ficha import analizar_activo, generar_ficha
@@ -45,6 +49,13 @@ ARCHIVO_METRICAS = BASE / "modelo" / "metricas.json"
 PUERTO = 8000
 
 MODELO_OLLAMA = "qwen2.5:7b"
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
+)
+
+logger = logging.getLogger("GRC_IA")
 
 
 # ==========================================================
@@ -161,17 +172,10 @@ def nivel(confianza: float) -> str:
 
 def texto_seguro(valor, valor_defecto=""):
 
-    """
-    Convierte un valor en texto seguro.
-    Evita mostrar None, diccionarios o listas como descripciones.
-    """
-
     if isinstance(valor, str):
-
         return valor.strip()
 
     if isinstance(valor, (int, float)):
-
         return str(valor)
 
     return valor_defecto
@@ -182,18 +186,6 @@ def texto_seguro(valor, valor_defecto=""):
 # ==========================================================
 
 def generar_descripcion_escenario(riesgo, activo=None):
-    """
-    Construye una descripción cuando Ollama no devuelve
-    el campo descripcion.
-
-    La descripción relaciona:
-    - Activo afectado.
-    - Amenaza.
-    - Vulnerabilidad.
-    - Consecuencia.
-
-    No reemplaza una descripción válida generada por Ollama.
-    """
 
     nombre_activo = texto_seguro(
         (activo or {}).get("nombre_activo"),
@@ -236,17 +228,6 @@ def generar_descripcion_escenario(riesgo, activo=None):
 # ==========================================================
 
 def normalizar_resultado_ollama(resultado, activo=None):
-    """
-    Unifica los nombres de los campos que puede devolver Ollama.
-
-    También garantiza que cada escenario de riesgo tenga
-    una descripción.
-
-    Ejemplos:
-        nombre -> nombre_escenario
-        descripcion_riesgo -> descripcion
-        recomendaciones -> recomendaciones_de_tratamiento
-    """
 
     if not isinstance(resultado, dict):
 
@@ -255,10 +236,6 @@ def normalizar_resultado_ollama(resultado, activo=None):
         )
 
     resultado = resultado.copy()
-
-    # ------------------------------------------------------
-    # NORMALIZAR CAMPOS PRINCIPALES
-    # ------------------------------------------------------
 
     equivalencias = {
 
@@ -299,10 +276,6 @@ def normalizar_resultado_ollama(resultado, activo=None):
 
                     break
 
-    # ------------------------------------------------------
-    # ASEGURAR QUE LOS CAMPOS TIPO LISTA SEAN LISTAS
-    # ------------------------------------------------------
-
     campos_lista = [
         "amenazas",
         "vulnerabilidades",
@@ -314,7 +287,6 @@ def normalizar_resultado_ollama(resultado, activo=None):
     for campo in campos_lista:
 
         if campo not in resultado:
-
             resultado[campo] = []
 
         if not isinstance(resultado[campo], list):
@@ -325,7 +297,7 @@ def normalizar_resultado_ollama(resultado, activo=None):
             )
 
     # ------------------------------------------------------
-    # NORMALIZAR LOS ESCENARIOS
+    # NORMALIZAR ESCENARIOS
     # ------------------------------------------------------
 
     escenarios_normalizados = []
@@ -342,10 +314,6 @@ def normalizar_resultado_ollama(resultado, activo=None):
 
         riesgo = riesgo.copy()
 
-        # ----------------------------------------------
-        # NORMALIZAR NOMBRE DEL ESCENARIO
-        # ----------------------------------------------
-
         if not riesgo.get("nombre_escenario"):
 
             riesgo["nombre_escenario"] = (
@@ -355,10 +323,6 @@ def normalizar_resultado_ollama(resultado, activo=None):
                 or riesgo.get("name")
                 or f"Escenario de riesgo {indice + 1}"
             )
-
-        # ----------------------------------------------
-        # NORMALIZAR DESCRIPCIÓN
-        # ----------------------------------------------
 
         if not texto_seguro(riesgo.get("descripcion")):
 
@@ -376,10 +340,6 @@ def normalizar_resultado_ollama(resultado, activo=None):
             riesgo.get("descripcion")
         )
 
-        # ----------------------------------------------
-        # GENERAR DESCRIPCIÓN SI OLLAMA NO LA ENTREGA
-        # ----------------------------------------------
-
         if not riesgo["descripcion"]:
 
             riesgo["descripcion"] = generar_descripcion_escenario(
@@ -392,10 +352,6 @@ def normalizar_resultado_ollama(resultado, activo=None):
                 "se generó una descripción de respaldo."
             )
 
-        # ----------------------------------------------
-        # NORMALIZAR AMENAZA
-        # ----------------------------------------------
-
         if not riesgo.get("amenaza"):
 
             riesgo["amenaza"] = (
@@ -404,10 +360,6 @@ def normalizar_resultado_ollama(resultado, activo=None):
                 or ""
             )
 
-        # ----------------------------------------------
-        # NORMALIZAR VULNERABILIDAD
-        # ----------------------------------------------
-
         if not riesgo.get("vulnerabilidad"):
 
             riesgo["vulnerabilidad"] = (
@@ -415,10 +367,6 @@ def normalizar_resultado_ollama(resultado, activo=None):
                 or riesgo.get("weakness")
                 or ""
             )
-
-        # ----------------------------------------------
-        # NORMALIZAR CONSECUENCIA
-        # ----------------------------------------------
 
         if not riesgo.get("consecuencia"):
 
@@ -433,7 +381,7 @@ def normalizar_resultado_ollama(resultado, activo=None):
     resultado["escenarios_de_riesgo"] = escenarios_normalizados
 
     # ------------------------------------------------------
-    # NORMALIZAR LAS RECOMENDACIONES
+    # NORMALIZAR RECOMENDACIONES
     # ------------------------------------------------------
 
     recomendaciones_normalizadas = []
@@ -474,7 +422,7 @@ def normalizar_resultado_ollama(resultado, activo=None):
     )
 
     # ------------------------------------------------------
-    # NORMALIZAR RESUMEN Y CONCLUSIÓN
+    # RESUMEN Y CONCLUSIÓN
     # ------------------------------------------------------
 
     if not resultado.get("resumen"):
@@ -503,43 +451,20 @@ def normalizar_resultado_ollama(resultado, activo=None):
 # ==========================================================
 
 def calcular_nivel_riesgo(probabilidad, impacto):
-    """
-    Calcula el nivel de riesgo mediante una matriz 5x5.
-
-    Probabilidad: 1 a 5.
-    Impacto: 1 a 5.
-
-    Resultado = Probabilidad x Impacto.
-
-    Clasificación:
-        1 a 4   = Bajo
-        5 a 9   = Medio
-        10 a 16 = Alto
-        17 a 25 = Crítico
-    """
 
     try:
 
         if isinstance(probabilidad, bool) or isinstance(impacto, bool):
-
-            raise ValueError(
-                "Los valores deben ser números enteros."
-            )
+            raise ValueError()
 
         probabilidad_numero = float(probabilidad)
         impacto_numero = float(impacto)
 
         if not probabilidad_numero.is_integer():
-
-            raise ValueError(
-                "La probabilidad debe ser un número entero."
-            )
+            raise ValueError()
 
         if not impacto_numero.is_integer():
-
-            raise ValueError(
-                "El impacto debe ser un número entero."
-            )
+            raise ValueError()
 
         probabilidad = int(probabilidad_numero)
         impacto = int(impacto_numero)
@@ -548,7 +473,7 @@ def calcular_nivel_riesgo(probabilidad, impacto):
 
         raise ValueError(
             "La probabilidad y el impacto deben ser números enteros "
-            "entre 1 y 5. Verifica que Ollama haya entregado ambos valores."
+            "entre 1 y 5."
         )
 
     if not 1 <= probabilidad <= 5:
@@ -566,19 +491,15 @@ def calcular_nivel_riesgo(probabilidad, impacto):
     resultado = probabilidad * impacto
 
     if resultado <= 4:
-
         nivel_riesgo = "Bajo"
 
     elif resultado <= 9:
-
         nivel_riesgo = "Medio"
 
     elif resultado <= 16:
-
         nivel_riesgo = "Alto"
 
     else:
-
         nivel_riesgo = "Crítico"
 
     return {
@@ -599,20 +520,11 @@ def calcular_nivel_riesgo(probabilidad, impacto):
 # ==========================================================
 
 def recalcular_escenarios_riesgo(analisis):
-    """
-    Recalcula los impactos y niveles de riesgo.
-
-    1. Valida los impactos CIA de cada escenario.
-    2. Calcula el impacto global como el máximo valor CIA.
-    3. Conserva la probabilidad estimada por Ollama.
-    4. Calcula el resultado de la matriz mediante Python.
-    5. Consolida los impactos globales del activo
-       a partir de todos sus escenarios.
-    """
 
     riesgos = analisis.get("escenarios_de_riesgo", [])
 
     if not isinstance(riesgos, list):
+
         raise ValueError(
             "El campo escenarios_de_riesgo debe ser una lista."
         )
@@ -628,6 +540,7 @@ def recalcular_escenarios_riesgo(analisis):
     for indice, riesgo in enumerate(riesgos):
 
         if not isinstance(riesgo, dict):
+
             raise ValueError(
                 f"El escenario {indice + 1} no tiene un formato válido."
             )
@@ -638,15 +551,15 @@ def recalcular_escenarios_riesgo(analisis):
             or f"Escenario de riesgo {indice + 1}"
         )
 
-        # ----------------------------------------------
-        # 1. VALIDAR IMPACTOS CIA
-        # ----------------------------------------------
-
         dimensiones = [
             "confidencialidad",
             "integridad",
             "disponibilidad"
         ]
+
+        # --------------------------------------------------
+        # VALIDAR CIA
+        # --------------------------------------------------
 
         for dimension in dimensiones:
 
@@ -682,9 +595,9 @@ def recalcular_escenarios_riesgo(analisis):
                 riesgo[dimension]
             )
 
-        # ----------------------------------------------
-        # 2. CALCULAR IMPACTO GLOBAL DEL ESCENARIO
-        # ----------------------------------------------
+        # --------------------------------------------------
+        # IMPACTO GLOBAL
+        # --------------------------------------------------
 
         impacto = max(
             riesgo["confidencialidad"],
@@ -692,21 +605,22 @@ def recalcular_escenarios_riesgo(analisis):
             riesgo["disponibilidad"]
         )
 
-        # ----------------------------------------------
-        # 3. OBTENER PROBABILIDAD
-        # ----------------------------------------------
+        # --------------------------------------------------
+        # PROBABILIDAD
+        # --------------------------------------------------
 
         probabilidad = riesgo.get("probabilidad")
 
         if probabilidad is None:
+
             raise ValueError(
                 f"El escenario '{nombre_riesgo}' no contiene "
                 "probabilidad."
             )
 
-        # ----------------------------------------------
-        # 4. CALCULAR MATRIZ 5 X 5
-        # ----------------------------------------------
+        # --------------------------------------------------
+        # MATRIZ 5X5
+        # --------------------------------------------------
 
         evaluacion = calcular_nivel_riesgo(
             probabilidad,
@@ -741,28 +655,19 @@ def recalcular_escenarios_riesgo(analisis):
 
         print(f"Nivel definitivo: {evaluacion['nivel_riesgo']}")
 
-    # ----------------------------------------------
-    # 5. CONSOLIDAR IMPACTOS GLOBALES DEL ACTIVO
-    # ----------------------------------------------
+    # ------------------------------------------------------
+    # CONSOLIDAR IMPACTOS DEL ACTIVO
+    # ------------------------------------------------------
 
     analisis["impactos"] = impactos_globales
 
     print("\n========== IMPACTOS GLOBALES DEL ACTIVO ==========")
 
-    print(
-        "Confidencialidad:",
-        impactos_globales["confidencialidad"]
-    )
+    print("Confidencialidad:", impactos_globales["confidencialidad"])
 
-    print(
-        "Integridad:",
-        impactos_globales["integridad"]
-    )
+    print("Integridad:", impactos_globales["integridad"])
 
-    print(
-        "Disponibilidad:",
-        impactos_globales["disponibilidad"]
-    )
+    print("Disponibilidad:", impactos_globales["disponibilidad"])
 
     print("==================================================")
 
@@ -794,13 +699,6 @@ def salud():
 def clasificar(solicitud: Solicitud):
 
     descripcion = solicitud.descripcion.strip()
-
-    if len(descripcion) < 3:
-
-        raise HTTPException(
-            status_code=400,
-            detail="Describe el activo con algunas palabras más."
-        )
 
     atributos = extraer_atributos(descripcion)
 
@@ -851,7 +749,6 @@ def clasificar(solicitud: Solicitud):
     )
 
     if sin_evidencia:
-
         confianza = min(confianza, 0.3)
 
     justificacion = [
@@ -940,7 +837,7 @@ def clasificar(solicitud: Solicitud):
 
 
 # ==========================================================
-# RF06 - FICHA DE CONOCIMIENTO DEL ACTIVO
+# RF06 - FICHA DE CONOCIMIENTO
 # ==========================================================
 
 @app.post("/ficha")
@@ -977,15 +874,12 @@ def analisis_activos(activos: list[dict]):
 async def evaluar_riesgo(request: Request):
 
     """
-    Recibe las respuestas completas del formulario,
-    las envía a Ollama y obtiene el análisis de riesgos.
-
-    Posteriormente, Python calcula el nivel definitivo
-    mediante la matriz de riesgos 5x5.
+    Recibe el activo, ejecuta Ollama en un hilo de trabajo,
+    normaliza el resultado y calcula la matriz 5x5 mediante Python.
     """
 
     # ------------------------------------------------------
-    # 1. RECIBIR Y VALIDAR EL JSON
+    # 1. RECIBIR JSON
     # ------------------------------------------------------
 
     try:
@@ -994,7 +888,7 @@ async def evaluar_riesgo(request: Request):
 
     except Exception as error:
 
-        print("ERROR AL LEER JSON:", str(error))
+        logger.error("ERROR AL LEER JSON: %s", str(error))
 
         raise HTTPException(
             status_code=400,
@@ -1019,7 +913,7 @@ async def evaluar_riesgo(request: Request):
     print("=====================================\n")
 
     # ------------------------------------------------------
-    # 2. VALIDAR EL ACTIVO
+    # 2. VALIDAR ACTIVO
     # ------------------------------------------------------
 
     nombre = activo.get("nombre_activo")
@@ -1032,7 +926,7 @@ async def evaluar_riesgo(request: Request):
         )
 
     # ------------------------------------------------------
-    # 3. INSTRUCCIONES PARA CLARA IA
+    # 3. PROMPT DE CLARA IA
     # ------------------------------------------------------
 
     prompt = """
@@ -1083,7 +977,6 @@ Nunca la dejes vacía, nula ni la reemplaces por
 "Sin descripción adicional".
 
 9. La descripción debe explicar claramente:
-
 - Qué activo tecnológico está en riesgo.
 - Qué amenaza podría afectar el activo.
 - Qué vulnerabilidad podría aprovechar la amenaza.
@@ -1092,13 +985,8 @@ Nunca la dejes vacía, nula ni la reemplaces por
 
 10. La descripción debe ser un párrafo completo,
 con lenguaje profesional, claro y comprensible.
-Debe tener suficiente detalle para que un responsable
-de tecnología entienda cómo se podría materializar
-el riesgo.
 
-11. No confundas la descripción con la consecuencia:
-- Descripción: explica cómo podría ocurrir el riesgo.
-- Consecuencia: explica qué sucedería si se materializa.
+11. No confundas la descripción con la consecuencia.
 
 12. El impacto es una valoración de gravedad
 en una escala de 1 a 5. NO es el resultado de multiplicar
@@ -1117,9 +1005,7 @@ coherente con sus impactos CIA.
 16. No inventes controles, incidentes o evidencias
 que no estén presentes en la información.
 
-17. No confundas una amenaza con una vulnerabilidad:
-- Amenaza: evento o acción que puede causar daño.
-- Vulnerabilidad: debilidad que puede ser aprovechada.
+17. No confundas una amenaza con una vulnerabilidad.
 
 18. No confundas la clasificación del activo con
 la evaluación del impacto de un escenario.
@@ -1138,8 +1024,8 @@ riesgo relacionado, aunque falten otros datos.
 Por ejemplo:
 - Si no existen copias de seguridad, identifica la
   vulnerabilidad de ausencia de respaldos.
-- Si todos los empleados tienen acceso, identifica
-  la debilidad de control de acceso.
+- Si no existen permisos definidos, identifica la
+  debilidad de control de acceso.
 - Si no se registran cambios, identifica la falta
   de trazabilidad.
 - Si no se validan los datos, identifica la ausencia
@@ -1152,107 +1038,90 @@ FORMATO JSON OBLIGATORIO:
 
 {
   "resumen": "Resumen del análisis del activo",
-
   "amenazas": [
     {
       "nombre": "Nombre de la amenaza",
       "descripcion": "Descripción de la amenaza"
     }
   ],
-
   "vulnerabilidades": [
     {
       "nombre": "Nombre de la vulnerabilidad",
       "descripcion": "Evidencia encontrada en el activo"
     }
   ],
-
   "escenarios_de_riesgo": [
     {
       "nombre_escenario": "Nombre claro del escenario",
-
       "descripcion": "Párrafo detallado que explique cómo la amenaza podría aprovechar la vulnerabilidad para afectar el activo y producir una consecuencia",
-
       "amenaza": "Amenaza relacionada",
-
       "vulnerabilidad": "Vulnerabilidad relacionada",
-
       "consecuencia": "Consecuencia potencial",
-
       "confidencialidad": 5,
-
       "integridad": 5,
-
       "disponibilidad": 5,
-
       "probabilidad": 3,
-
       "impacto": 5
     }
   ],
-
   "impactos": {
     "confidencialidad": 5,
     "integridad": 5,
     "disponibilidad": 5
   },
-
   "recomendaciones_de_tratamiento": [
     {
       "vulnerabilidad": "Vulnerabilidad relacionada",
       "solucion": "Acción concreta para tratarla"
     }
   ],
-
   "informacion_faltante": [],
-
   "conclusion": "Conclusión general del análisis"
 }
 
-EJEMPLO DE DESCRIPCIÓN:
-
-"El servidor que almacena información financiera podría
-verse comprometido mediante un ataque de phishing dirigido
-a los empleados de la organización. Un atacante podría
-obtener credenciales válidas y aprovechar la ausencia de
-controles de acceso adecuados para ingresar al sistema.
-Esta situación podría permitir el acceso no autorizado
-a información financiera confidencial."
-
-REGLAS FINALES DEL FORMATO:
-
+REGLAS FINALES:
 - Respeta exactamente los nombres de las propiedades.
-- Todos los arreglos deben existir, aunque estén vacíos.
+- Todos los arreglos deben existir.
 - Cada escenario debe incluir nombre_escenario y descripcion.
 - Cada escenario debe incluir amenaza y vulnerabilidad.
-- Cada escenario debe incluir probabilidad e impacto.
-- Probabilidad e impacto deben ser enteros entre 1 y 5.
-- Los valores CIA deben ser enteros entre 1 y 5.
-- No omitas las recomendaciones si existen vulnerabilidades.
+- Probabilidad e impactos CIA deben ser enteros entre 1 y 5.
+- No omitas recomendaciones si existen vulnerabilidades.
 - Devuelve únicamente un objeto JSON válido.
 """
 
     # ------------------------------------------------------
-    # 4. ENVIAR TODAS LAS RESPUESTAS A OLLAMA
+    # 4. EJECUTAR ANÁLISIS
     # ------------------------------------------------------
 
     try:
 
         print("\nCLARA IA: iniciando análisis del activo...")
 
-        resultado = analizar_con_ollama(
+        logger.info(
+            "Iniciando evaluación del activo: %s",
+            nombre
+        )
+
+        # CAMBIO PRINCIPAL:
+        # Ollama se ejecuta en un hilo de trabajo.
+        # Así no bloquea el event loop de FastAPI.
+
+        resultado = await run_in_threadpool(
+            analizar_con_ollama,
             prompt=prompt,
             contexto=activo
         )
 
-        # ==================================================
-        # 5. RESULTADO ORIGINAL DE CLARA IA
-        # ==================================================
+        logger.info(
+            "Ollama finalizó el análisis del activo: %s",
+            nombre
+        )
 
-        print("\n")
-        print("=" * 65)
-        print("       RESULTADO ORIGINAL DE CLARA IA")
-        print("=" * 65)
+        # --------------------------------------------------
+        # 5. VALIDAR RESPUESTA
+        # --------------------------------------------------
+
+        print("\n========== RESULTADO ORIGINAL DE CLARA IA ==========")
 
         print(json.dumps(
             resultado,
@@ -1261,109 +1130,97 @@ REGLAS FINALES DEL FORMATO:
             default=str
         ))
 
-        # --------------------------------------------------
-        # COMPROBAR QUE EL RESULTADO SEA UN DICCIONARIO
-        # --------------------------------------------------
-
         if not isinstance(resultado, dict):
 
             raise ValueError(
                 "Ollama no devolvió un objeto JSON."
             )
 
-        # ==================================================
-        # 6. NORMALIZAR LA RESPUESTA
-        # ==================================================
+        # --------------------------------------------------
+        # 6. NORMALIZAR RESPUESTA
+        # --------------------------------------------------
 
-        print("\n")
-        print("=" * 65)
-        print("       NORMALIZACIÓN DE RESPUESTA")
-        print("=" * 65)
+        print("\n========== NORMALIZACIÓN DE RESPUESTA ==========")
 
         resultado = normalizar_resultado_ollama(
             resultado,
             activo
         )
 
-        print(
-            json.dumps(
-                resultado,
-                indent=4,
-                ensure_ascii=False,
-                default=str
-            )
+        print(json.dumps(
+            resultado,
+            indent=4,
+            ensure_ascii=False,
+            default=str
+        ))
+
+        print("=================================================\n")
+
+        # --------------------------------------------------
+        # 7. OBTENER ESCENARIOS
+        # --------------------------------------------------
+
+        riesgos = resultado.get(
+            "escenarios_de_riesgo",
+            []
         )
-
-        print("=" * 65)
-
-        # ==================================================
-        # 7. VALIDAR QUE EXISTAN ESCENARIOS DE RIESGO
-        # ==================================================
-
-        riesgos = resultado.get("escenarios_de_riesgo", [])
 
         if not riesgos:
 
-            print(
-                "\nADVERTENCIA: CLARA IA no generó escenarios de riesgo."
+            logger.warning(
+                "CLARA IA no generó escenarios para el activo: %s",
+                nombre
             )
 
-            print(
-                "Se devuelve el análisis sin una matriz de riesgos "
-                "porque no existen escenarios para evaluar."
-            )
+        # --------------------------------------------------
+        # 8. MATRIZ 5X5
+        # --------------------------------------------------
 
-        # ==================================================
-        # 8. RECALCULAR LOS NIVELES DE RIESGO CON PYTHON
-        # ==================================================
+        print("\n========== EVALUACIÓN MEDIANTE MATRIZ 5 X 5 ==========")
 
-        print("\n")
-        print("=" * 65)
-        print("       EVALUACIÓN MEDIANTE MATRIZ 5 X 5")
-        print("=" * 65)
+        resultado = recalcular_escenarios_riesgo(
+            resultado
+        )
 
-        resultado = recalcular_escenarios_riesgo(resultado)
+        print(
+            "CLARA IA: niveles de riesgo recalculados por Python."
+        )
 
-        print("CLARA IA: niveles de riesgo recalculados por Python.")
-
-        print("=" * 65)
-
-        # ==================================================
+        # --------------------------------------------------
         # 9. CANTIDAD DE HALLAZGOS
-        # ==================================================
+        # --------------------------------------------------
 
-        print("\n")
-        print("=" * 65)
-        print("          CANTIDAD DE HALLAZGOS")
-        print("=" * 65)
-
-        amenazas = resultado.get("amenazas", [])
-        vulnerabilidades = resultado.get("vulnerabilidades", [])
-        riesgos = resultado.get("escenarios_de_riesgo", [])
-        recomendaciones = resultado.get(
-            "recomendaciones_de_tratamiento", []
-        )
-        informacion_faltante = resultado.get(
-            "informacion_faltante", []
-        )
+        print("\n========== CANTIDAD DE HALLAZGOS ==========")
 
         categorias = {
-            "Amenazas": amenazas,
-            "Vulnerabilidades": vulnerabilidades,
-            "Escenarios de riesgo": riesgos,
-            "Recomendaciones": recomendaciones,
-            "Información faltante": informacion_faltante
+
+            "Amenazas": resultado.get("amenazas", []),
+
+            "Vulnerabilidades": resultado.get("vulnerabilidades", []),
+
+            "Escenarios de riesgo": resultado.get(
+                "escenarios_de_riesgo", []
+            ),
+
+            "Recomendaciones": resultado.get(
+                "recomendaciones_de_tratamiento", []
+            ),
+
+            "Información faltante": resultado.get(
+                "informacion_faltante", []
+            )
+
         }
 
         for categoria, elementos in categorias.items():
 
             print(f"{categoria}: {len(elementos)}")
 
-        print("=" * 65)
+        print("============================================\n")
 
-        # ==================================================
+        # --------------------------------------------------
         # 10. DISTRIBUCIÓN DE RIESGOS
-        # ==================================================
+        # --------------------------------------------------
 
         print("\n========== DISTRIBUCIÓN DE RIESGOS ==========")
 
@@ -1374,7 +1231,9 @@ REGLAS FINALES DEL FORMATO:
             "Crítico": 0
         }
 
-        for riesgo in riesgos:
+        for riesgo in resultado.get(
+            "escenarios_de_riesgo", []
+        ):
 
             nivel_riesgo = riesgo.get(
                 "nivel_riesgo",
@@ -1385,13 +1244,8 @@ REGLAS FINALES DEL FORMATO:
 
                 distribucion[nivel_riesgo] += 1
 
-            nombre_escenario = riesgo.get(
-                "nombre_escenario",
-                "Escenario sin nombre"
-            )
-
             print(
-                f"- {nombre_escenario}: "
+                f"- {riesgo.get('nombre_escenario', 'Sin nombre')}: "
                 f"{riesgo.get('resultado_riesgo', 'Sin puntuación')} "
                 f"({nivel_riesgo})"
             )
@@ -1404,9 +1258,9 @@ REGLAS FINALES DEL FORMATO:
 
         print("=============================================\n")
 
-        # ==================================================
-        # 11. VALIDACIÓN DE ESTRUCTURA
-        # ==================================================
+        # --------------------------------------------------
+        # 11. VALIDAR ESTRUCTURA
+        # --------------------------------------------------
 
         print("\n========== VALIDACIÓN DE ESTRUCTURA ==========")
 
@@ -1431,8 +1285,9 @@ REGLAS FINALES DEL FORMATO:
 
                 print(f"[FALTA] Campo ausente: {campo}")
 
-        # Validar descripción individual de cada escenario.
-        for indice, riesgo in enumerate(riesgos):
+        for indice, riesgo in enumerate(
+            resultado.get("escenarios_de_riesgo", [])
+        ):
 
             if riesgo.get("descripcion"):
 
@@ -1450,14 +1305,19 @@ REGLAS FINALES DEL FORMATO:
 
         print("==============================================\n")
 
-        # ==================================================
+        # --------------------------------------------------
         # 12. FINALIZACIÓN
-        # ==================================================
+        # --------------------------------------------------
 
         print("\nCLARA IA: análisis completado correctamente.")
 
+        logger.info(
+            "Evaluación finalizada correctamente: %s",
+            nombre
+        )
+
         # --------------------------------------------------
-        # 13. DEVOLVER RESULTADO A NODE.JS
+        # 13. DEVOLVER RESPUESTA A NODE.JS
         # --------------------------------------------------
 
         return {
@@ -1476,15 +1336,27 @@ REGLAS FINALES DEL FORMATO:
 
         }
 
+    except asyncio.CancelledError:
+
+        logger.warning(
+            "La solicitud de evaluación del activo '%s' "
+            "fue cancelada por el cliente.",
+            nombre
+        )
+
+        # No se oculta la cancelación.
+        raise
+
+    except HTTPException:
+
+        raise
+
     except Exception as error:
 
-        print("\n========== ERROR EN OLLAMA / EVALUACIÓN ==========")
-
-        print(type(error).__name__)
-
-        print(str(error))
-
-        print("=====================================\n")
+        logger.exception(
+            "Error durante la evaluación del activo: %s",
+            nombre
+        )
 
         raise HTTPException(
             status_code=503,
@@ -1504,5 +1376,6 @@ if __name__ == "__main__":
     uvicorn.run(
         app,
         host="127.0.0.1",
-        port=PUERTO
+        port=PUERTO,
+        log_level="info"
     )
