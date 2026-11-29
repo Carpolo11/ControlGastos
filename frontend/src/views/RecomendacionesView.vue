@@ -1,4 +1,3 @@
-
 <template>
   <div class="recommendations-page">
 
@@ -876,7 +875,7 @@ function recomendacionCorresponde(recomendacion, riesgo, indice, total, cantidad
   ], null)
 
   const nombreRiesgo = primerValor(recomendacion, [
-    'riesgo', 'escenario', 'nombre_riesgo', 'escenario_riesgo'
+    'riesgo', 'escenario', 'nombre_riesgo', 'escenario_riesgo', 'nombre_escenario'
   ], null)
 
   const idActual = primerValor(riesgo, [
@@ -884,7 +883,7 @@ function recomendacionCorresponde(recomendacion, riesgo, indice, total, cantidad
   ], null)
 
   const nombreActual = primerValor(riesgo, [
-    'nombre', 'titulo', 'escenario', 'escenario_riesgo', 'resumen'
+    'nombre_escenario', 'nombre', 'titulo', 'escenario', 'escenario_riesgo', 'resumen'
   ], null)
 
   if (idRiesgo !== null && idActual !== null) {
@@ -951,7 +950,7 @@ function obtenerRecomendacionesDelRiesgo(riesgo, contenido, indice, total, evalu
 
     const tieneRelacion = primerValor(item, [
       'riesgo_id', 'id_riesgo', 'escenario_id', 'id_escenario',
-      'riesgo', 'escenario', 'nombre_riesgo', 'escenario_riesgo',
+      'riesgo', 'escenario', 'nombre_riesgo', 'escenario_riesgo', 'nombre_escenario',
       'vulnerabilidad', 'vulnerabilidad_relacionada',
       'vulnerabilidad_asociada', 'debilidad'
     ], null)
@@ -1052,28 +1051,49 @@ function normalizarTratamientos(riesgo, idRiesgo, contenido, indiceRiesgo, total
   })
 }
 
+// Obtiene el nombre real del escenario con el mismo criterio que el
+// "Centro de resultados": primero nombre_escenario, descarta nombres
+// genéricos y, como último recurso, usa la amenaza.
 function obtenerNombreRealRiesgo(riesgo) {
-  // CLARA IA puede devolver el título del escenario con distintos nombres de campo.
-  const camposNombre = [
-    'nombre_riesgo', 'titulo_riesgo', 'nombre', 'titulo',
-    'escenario_riesgo', 'escenario', 'descripcion_escenario',
-    'evento_riesgo', 'evento', 'resumen', 'descripcion'
+  if (!riesgo || typeof riesgo !== 'object') return 'Riesgo sin nombre'
+
+  const posiblesNombres = [
+    riesgo.nombre_escenario,
+    riesgo.nombre_riesgo,
+    riesgo.titulo_riesgo,
+    riesgo.nombre,
+    riesgo.titulo,
+    riesgo.escenario,
+    riesgo.escenario_riesgo,
+    riesgo.resumen
   ]
-  const valor = primerValor(riesgo, camposNombre, null)
-  if (valor && typeof valor === 'object') {
-    const nombreAnidado = primerValor(valor, ['nombre', 'titulo', 'descripcion', 'detalle', 'evento'], null)
-    if (nombreAnidado) return texto(nombreAnidado, '')
-  } else if (valor) {
-    return texto(valor, '')
+
+  const nombresGenericos = [
+    'escenario de riesgo identificado',
+    'escenario de riesgo',
+    'riesgo identificado',
+    'riesgo sin nombre',
+    'sin nombre'
+  ]
+
+  for (const nombre of posiblesNombres) {
+    if (typeof nombre !== 'string' || !nombre.trim()) continue
+
+    const limpio = nombre.trim()
+    if (!nombresGenericos.includes(limpio.toLocaleLowerCase('es'))) {
+      return limpio
+    }
   }
 
-  // Si no existe un título explícito, se construye uno con los datos reales del escenario.
-  const amenaza = primerValor(riesgo, ['amenaza_principal', 'amenaza', 'amenaza_identificada'], null)
-  const vulnerabilidad = primerValor(riesgo, ['vulnerabilidad_principal', 'vulnerabilidad', 'debilidad'], null)
-  if (amenaza && vulnerabilidad) return `Riesgo de ${texto(amenaza, '')} debido a ${texto(vulnerabilidad, '')}`
-  if (amenaza) return `Riesgo asociado a ${texto(amenaza, '')}`
-  if (vulnerabilidad) return `Riesgo por ${texto(vulnerabilidad, '')}`
-  return 'Escenario de riesgo sin título proporcionado por CLARA IA'
+  const amenaza = primerValor(riesgo, [
+    'amenaza', 'amenaza_principal', 'amenaza_identificada'
+  ], null)
+
+  if (typeof amenaza === 'string' && amenaza.trim()) {
+    return `Riesgo asociado a ${amenaza.trim()}`
+  }
+
+  return 'Riesgo sin nombre'
 }
 
 function normalizarRiesgo(original, evaluacion, contenido, indice, total) {
@@ -1089,7 +1109,10 @@ function normalizarRiesgo(original, evaluacion, contenido, indice, total) {
     id,
     codigo: texto(primerValor(riesgo, ['codigo', 'codigo_riesgo'], `RSG-${idEvaluacion}-${indice + 1}`)),
     nombre: texto(nombre),
-    descripcion: texto(primerValor(riesgo, ['descripcion', 'descripcion_riesgo', 'resumen', 'detalle', 'justificacion'], null), 'Sin descripción proporcionada por CLARA IA.'),
+    descripcion: texto(primerValor(riesgo, [
+      'descripcion', 'descripcion_escenario', 'descripcion_riesgo',
+      'detalle', 'explicacion', 'escenario_riesgo', 'resumen'
+    ], null), 'Sin descripción proporcionada por CLARA IA.'),
     activo: texto(primerValor(riesgo, ['activo', 'nombre_activo', 'activo_afectado'], primerValor(evaluacion, ['nombre_activo'], null)), 'Activo no especificado'),
     nivel: normalizarNivel(nivel),
     impacto: texto(typeof impacto === 'object' ? primerValor(impacto, ['nivel', 'valor', 'clasificacion', 'puntuacion'], null) : impacto),
