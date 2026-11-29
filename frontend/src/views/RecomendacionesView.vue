@@ -283,7 +283,13 @@
 
             <header class="treatment-card-header">
 
-              <div class="treatment-tags">
+              <div class="treatment-card-identity">
+                <div class="treatment-symbol">
+                  <span>✦</span>
+                </div>
+                <div>
+                  <span class="recommendation-kicker">CLARA IA · RECOMENDACIÓN {{ String(riesgoSeleccionado.tratamientos.indexOf(tratamiento) + 1).padStart(2, '0') }}</span>
+                  <div class="treatment-tags">
 
                 <span
                   class="priority-badge"
@@ -302,6 +308,8 @@
                   }}
                 </span>
 
+                  </div>
+                </div>
               </div>
 
               <span
@@ -425,13 +433,23 @@
             <!-- VISTA NORMAL -->
             <template v-else>
 
-              <h4 class="treatment-title">
-                {{ tratamiento.titulo }}
-              </h4>
+              <div class="recommendation-body">
+                <span class="recommendation-overline">ACCIÓN DE TRATAMIENTO PROPUESTA</span>
+                <h4 class="treatment-title">
+                  {{ tratamiento.titulo }}
+                </h4>
 
-              <p class="treatment-description">
-                {{ tratamiento.descripcion }}
-              </p>
+                <p class="treatment-description">
+                  {{ tratamiento.descripcion }}
+                </p>
+
+                <div v-if="tratamiento.vulnerabilidad" class="related-vulnerability">
+                  <div class="vulnerability-caption">
+                    <span>⚠</span> VULNERABILIDAD RELACIONADA
+                  </div>
+                  <span class="vulnerability-chip">{{ tratamiento.vulnerabilidad }}</span>
+                </div>
+              </div>
 
               <div class="treatment-metrics">
 
@@ -660,7 +678,17 @@ function obtenerToken() {
 
 function parsearJSON(valor) {
   if (typeof valor !== 'string') return valor
-  try { return JSON.parse(valor) } catch { return valor }
+
+  const limpio = valor
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+
+  try {
+    return JSON.parse(limpio)
+  } catch {
+    return valor
+  }
 }
 
 function primerValor(objeto, campos, defecto = null) {
@@ -732,56 +760,294 @@ function extraerRiesgos(contenido) {
   return []
 }
 
-function extraerRecomendacionesGenerales(contenido) {
-  return normalizarLista(primerValor(contenido, [
-    'recomendaciones_de_tratamiento', 'recomendaciones_tratamiento',
-    'recomendaciones', 'tratamiento_recomendado', 'plan_tratamiento',
-    'medidas_recomendadas', 'acciones_recomendadas', 'tratamientos_recomendados', 'plan_de_tratamiento', 'controles_recomendados'
-  ], []))
+function normalizarTextoComparacion(valor) {
+  return String(valor ?? '')
+    .toLocaleLowerCase('es')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
-function recomendacionCorresponde(recomendacion, riesgo, indice, total) {
-  if (typeof recomendacion !== 'object' || recomendacion === null) return total === 1
-  const idRiesgo = primerValor(recomendacion, ['riesgo_id', 'id_riesgo', 'escenario_id', 'id_escenario'], null)
-  const nombreRiesgo = primerValor(recomendacion, ['riesgo', 'escenario', 'nombre_riesgo', 'escenario_riesgo'], null)
-  const idActual = primerValor(riesgo, ['id', 'riesgo_id', 'id_riesgo', 'codigo'], null)
-  const nombreActual = primerValor(riesgo, ['nombre', 'titulo', 'escenario', 'escenario_riesgo', 'resumen'], null)
-  if (idRiesgo !== null && idActual !== null) return String(idRiesgo) === String(idActual)
-  if (nombreRiesgo && nombreActual) {
-    return String(nombreRiesgo).trim().toLocaleLowerCase('es') === String(nombreActual).trim().toLocaleLowerCase('es')
+function extraerRecomendacionesGenerales(...fuentes) {
+  const nombresCampos = [
+    'recomendaciones_de_tratamiento',
+    'recomendaciones_tratamiento',
+    'recomendaciones',
+    'recomendaciones_ia',
+    'tratamiento_recomendado',
+    'plan_tratamiento',
+    'medidas_recomendadas',
+    'acciones_recomendadas',
+    'tratamientos_recomendados',
+    'plan_de_tratamiento',
+    'controles_recomendados',
+    'acciones_de_tratamiento'
+  ]
+
+  const encontradas = []
+  const visitados = new WeakSet()
+
+  function agregar(valor) {
+    const parseado = parsearJSON(valor)
+
+    if (Array.isArray(parseado)) {
+      parseado.forEach(agregar)
+      return
+    }
+
+    if (typeof parseado === 'string') {
+      const textoLimpio = parseado.trim()
+      if (!textoLimpio) return
+
+      // Si la cadena contiene un objeto JSON, parsearJSON ya lo habrá convertido.
+      // Si es texto normal, se conserva como recomendación.
+      encontradas.push({ solucion: textoLimpio })
+      return
+    }
+
+    if (!parseado || typeof parseado !== 'object') return
+    if (visitados.has(parseado)) return
+    visitados.add(parseado)
+
+    const tieneSolucion = primerValor(parseado, [
+      'solucion', 'solución', 'recomendacion', 'recomendación',
+      'accion', 'acción', 'medida', 'tratamiento', 'control'
+    ], null)
+
+    if (tieneSolucion) {
+      encontradas.push(parseado)
+    }
+
+    for (const campo of nombresCampos) {
+      if (parseado[campo] !== undefined && parseado[campo] !== null) {
+        agregar(parseado[campo])
+      }
+    }
+
+    // Las respuestas del backend pueden envolver el análisis en data,
+    // resultado, respuesta o contenido. Se recorren esos contenedores.
+    for (const campo of [
+      'analisis', 'resultado_ia', 'resultado', 'evaluacion',
+      'respuesta_ia', 'contenido', 'resultados_ia', 'datos_ia',
+      'data', 'datos', 'respuesta'
+    ]) {
+      const anidado = parseado[campo]
+      if (anidado && typeof anidado === 'object') agregar(anidado)
+      else if (typeof anidado === 'string') {
+        const convertido = parsearJSON(anidado)
+        if (convertido && typeof convertido === 'object') agregar(convertido)
+      }
+    }
+
+    // También se recorren otros contenedores con nombres distintos,
+    // por ejemplo escenarios_de_riesgo, analisis_riesgos o resultado_analisis.
+    for (const anidado of Object.values(parseado)) {
+      if (anidado && typeof anidado === 'object') {
+        agregar(anidado)
+      } else if (typeof anidado === 'string') {
+        const convertido = parsearJSON(anidado)
+        if (convertido && typeof convertido === 'object') agregar(convertido)
+      }
+    }
   }
-  // Si solo hay un escenario, las recomendaciones generales pertenecen a ese escenario.
+
+  fuentes.forEach(agregar)
+
+  // Evita que una misma recomendación aparezca duplicada si está repetida
+  // en el objeto de evaluación y dentro del resultado del análisis.
+  const unicas = new Map()
+  for (const item of encontradas) {
+    const clave = JSON.stringify(item)
+    if (!unicas.has(clave)) unicas.set(clave, item)
+  }
+
+  return [...unicas.values()]
+}
+
+function recomendacionCorresponde(recomendacion, riesgo, indice, total, cantidadRecomendaciones = 0) {
+  if (!recomendacion || typeof recomendacion !== 'object') {
+    return total === 1 || (cantidadRecomendaciones === total && indice === 0)
+  }
+
+  const idRiesgo = primerValor(recomendacion, [
+    'riesgo_id', 'id_riesgo', 'escenario_id', 'id_escenario'
+  ], null)
+
+  const nombreRiesgo = primerValor(recomendacion, [
+    'riesgo', 'escenario', 'nombre_riesgo', 'escenario_riesgo'
+  ], null)
+
+  const idActual = primerValor(riesgo, [
+    'id', 'riesgo_id', 'id_riesgo', 'codigo'
+  ], null)
+
+  const nombreActual = primerValor(riesgo, [
+    'nombre', 'titulo', 'escenario', 'escenario_riesgo', 'resumen'
+  ], null)
+
+  if (idRiesgo !== null && idActual !== null) {
+    return String(idRiesgo) === String(idActual)
+  }
+
+  if (nombreRiesgo && nombreActual) {
+    const nombreRecomendacion = normalizarTextoComparacion(nombreRiesgo)
+    const nombreEscenario = normalizarTextoComparacion(nombreActual)
+    return nombreRecomendacion === nombreEscenario ||
+      nombreRecomendacion.includes(nombreEscenario) ||
+      nombreEscenario.includes(nombreRecomendacion)
+  }
+
+  // Si CLARA IA relaciona la recomendación con una vulnerabilidad,
+  // se utiliza esa relación para asignarla al escenario correcto.
+  const vulnerabilidadRecomendacion = primerValor(recomendacion, [
+    'vulnerabilidad', 'vulnerabilidad_relacionada',
+    'vulnerabilidad_asociada', 'debilidad'
+  ], null)
+
+  const vulnerabilidadRiesgo = primerValor(riesgo, [
+    'vulnerabilidad', 'vulnerabilidad_principal',
+    'debilidad', 'debilidad_identificada'
+  ], null)
+
+  if (vulnerabilidadRecomendacion && vulnerabilidadRiesgo) {
+    const vulnerabilidadA = normalizarTextoComparacion(vulnerabilidadRecomendacion)
+    const vulnerabilidadB = normalizarTextoComparacion(vulnerabilidadRiesgo)
+
+    return vulnerabilidadA === vulnerabilidadB ||
+      vulnerabilidadA.includes(vulnerabilidadB) ||
+      vulnerabilidadB.includes(vulnerabilidadA)
+  }
+
+  // Si el análisis devuelve exactamente una recomendación por escenario
+  // y no incluye un identificador, se conserva el orden de CLARA IA.
+  if (cantidadRecomendaciones === total && total > 1) {
+    return indice === recomendacion.__indiceAsignacion
+  }
+
   return total === 1
 }
 
-function obtenerRecomendacionesDelRiesgo(riesgo, contenido, indice, total) {
+function obtenerRecomendacionesDelRiesgo(riesgo, contenido, indice, total, evaluacion = null) {
   const propias = primerValor(riesgo, [
     'recomendaciones_de_tratamiento', 'recomendaciones_tratamiento',
-    'tratamientos', 'recomendaciones', 'acciones_recomendadas',
-    'medidas_recomendadas', 'controles_recomendados', 'planes_tratamiento',
-    'tratamiento_recomendado', 'plan_de_tratamiento', 'acciones_de_tratamiento'
+    'tratamientos', 'recomendaciones', 'recomendaciones_ia',
+    'acciones_recomendadas', 'medidas_recomendadas',
+    'controles_recomendados', 'planes_tratamiento',
+    'tratamiento_recomendado', 'plan_de_tratamiento',
+    'acciones_de_tratamiento'
   ], null)
+
   const listaPropia = normalizarLista(propias)
   if (listaPropia.length) return listaPropia
-  return extraerRecomendacionesGenerales(contenido)
-    .filter(item => recomendacionCorresponde(item, riesgo, indice, total))
+
+  const recomendaciones = extraerRecomendacionesGenerales(contenido, evaluacion)
+
+  // Primero se seleccionan las recomendaciones con relación explícita
+  // por ID, nombre del escenario o vulnerabilidad.
+  const relacionadas = recomendaciones.filter(item => {
+    if (!item || typeof item !== 'object') return total === 1
+
+    const tieneRelacion = primerValor(item, [
+      'riesgo_id', 'id_riesgo', 'escenario_id', 'id_escenario',
+      'riesgo', 'escenario', 'nombre_riesgo', 'escenario_riesgo',
+      'vulnerabilidad', 'vulnerabilidad_relacionada',
+      'vulnerabilidad_asociada', 'debilidad'
+    ], null)
+
+    return tieneRelacion !== null &&
+      recomendacionCorresponde(item, riesgo, indice, total, recomendaciones.length)
+  })
+
+  if (relacionadas.length) return relacionadas
+
+  // Si no hay referencias explícitas, pero existe una recomendación por
+  // escenario, se asigna por posición para no dejar la vista vacía.
+  if (recomendaciones.length === total && total > 1) {
+    const recomendacion = recomendaciones[indice]
+    return recomendacion ? [recomendacion] : []
+  }
+
+  // Para una sola recomendación general y varios riesgos, se evita
+  // duplicarla arbitrariamente en todos los escenarios.
+  return total === 1 ? recomendaciones : []
 }
 
-function normalizarTratamientos(riesgo, idRiesgo, contenido, indiceRiesgo, totalRiesgos) {
-  const originales = obtenerRecomendacionesDelRiesgo(riesgo, contenido, indiceRiesgo, totalRiesgos)
+function normalizarTratamientos(riesgo, idRiesgo, contenido, indiceRiesgo, totalRiesgos, evaluacion = null) {
+  const originales = obtenerRecomendacionesDelRiesgo(
+    riesgo,
+    contenido,
+    indiceRiesgo,
+    totalRiesgos,
+    evaluacion
+  )
+
   return originales.map((original, indice) => {
-    const item = typeof original === 'string' ? { titulo: original } : (parsearJSON(original) || {})
-    const idOriginal = primerValor(item, ['id', 'tratamiento_id', 'recomendacion_id', 'codigo'], indice + 1)
-    const confianza = primerValor(item, ['confianza', 'confianza_ia', 'porcentaje_confianza'], null)
+    // Algunas respuestas de CLARA IA llegan como objetos y otras como
+    // cadenas que contienen JSON. Se convierten ambas al mismo formato.
+    const valorParseado = parsearJSON(original)
+    const item = valorParseado && typeof valorParseado === 'object' && !Array.isArray(valorParseado)
+      ? valorParseado
+      : typeof valorParseado === 'string'
+        ? { solucion: valorParseado }
+        : {}
+
+    const idOriginal = primerValor(
+      item,
+      ['id', 'tratamiento_id', 'recomendacion_id', 'codigo'],
+      indice + 1
+    )
+
+    const confianza = primerValor(
+      item,
+      ['confianza', 'confianza_ia', 'porcentaje_confianza'],
+      null
+    )
+
+    const solucion = primerValor(item, [
+      'solucion', 'solución', 'recomendacion', 'recomendación',
+      'accion', 'acción', 'medida', 'tratamiento', 'control',
+      'titulo', 'título', 'nombre'
+    ], null)
+
+    const vulnerabilidad = primerValor(item, [
+      'vulnerabilidad', 'vulnerabilidad_relacionada',
+      'vulnerabilidad_asociada', 'debilidad'
+    ], null)
+
+    const descripcionAdicional = primerValor(item, [
+      'descripcion', 'descripción', 'detalle', 'justificacion',
+      'justificación', 'objetivo', 'fundamento'
+    ], null)
+
+    let descripcion = descripcionAdicional
+      ? texto(descripcionAdicional, '')
+      : 'Acción recomendada por CLARA IA para tratar el riesgo identificado.'
+
     return {
       id: `${idRiesgo}-tratamiento-${idOriginal}-${indice}`,
-      titulo: texto(primerValor(item, ['titulo', 'nombre', 'accion', 'recomendacion', 'medida'], null), 'Recomendación de CLARA IA'),
-      descripcion: texto(primerValor(item, ['descripcion', 'detalle', 'justificacion', 'objetivo', 'fundamento'], null), 'La IA no proporcionó una descripción adicional.'),
-      prioridad: normalizarPrioridad(primerValor(item, ['prioridad', 'nivel_prioridad'], null), primerValor(riesgo, ['nivel_riesgo', 'nivel', 'clasificacion'], null)),
+      titulo: texto(solucion, 'Recomendación de CLARA IA'),
+      descripcion,
+      vulnerabilidad: texto(vulnerabilidad, ''),
+      prioridad: normalizarPrioridad(
+        primerValor(item, ['prioridad', 'nivel_prioridad'], null),
+        primerValor(riesgo, ['nivel_riesgo', 'nivel', 'clasificacion'], null)
+      ),
       confianza: confianza === null ? null : Number(confianza),
-      esfuerzo: texto(primerValor(item, ['esfuerzo', 'esfuerzo_estimado', 'recursos'], null), 'No especificado'),
-      plazo: texto(primerValor(item, ['plazo', 'plazo_sugerido', 'tiempo_estimado'], null), 'No especificado'),
-      responsable: '', cargo: '', fecha: '', observaciones: '', estado: 'Pendiente'
+      esfuerzo: texto(
+        primerValor(item, ['esfuerzo', 'esfuerzo_estimado', 'recursos'], null),
+        'No especificado'
+      ),
+      plazo: texto(
+        primerValor(item, ['plazo', 'plazo_sugerido', 'tiempo_estimado'], null),
+        'No especificado'
+      ),
+      responsable: '',
+      cargo: '',
+      fecha: '',
+      observaciones: '',
+      estado: 'Pendiente'
     }
   })
 }
@@ -832,7 +1098,7 @@ function normalizarRiesgo(original, evaluacion, contenido, indice, total) {
     amenaza: texto(primerValor(riesgo, ['amenaza', 'amenaza_principal', 'amenaza_identificada'], null)),
     vulnerabilidad: texto(primerValor(riesgo, ['vulnerabilidad', 'vulnerabilidad_principal', 'debilidad'], null)),
     resultado: primerValor(riesgo, ['resultado', 'resultado_riesgo', 'valor_riesgo', 'puntaje'], null),
-    tratamientos: normalizarTratamientos(riesgo, id, contenido, indice, total)
+    tratamientos: normalizarTratamientos(riesgo, id, contenido, indice, total, evaluacion)
   }
 }
 
@@ -2033,6 +2299,73 @@ select {
     grid-template-columns: 260px minmax(0, 1fr);
   }
 }
+
+/* DISEÑO RENOVADO DE LAS RECOMENDACIONES DE CLARA IA */
+.treatment-card {
+  position: relative;
+  margin: 0 0 16px;
+  padding: 20px 21px;
+  overflow: hidden;
+  border: 1px solid #e1e9e4;
+  border-radius: 15px;
+  background: linear-gradient(145deg, #ffffff 0%, #fbfdfc 100%);
+  box-shadow: 0 3px 12px rgba(28, 55, 40, .035);
+}
+.treatment-card::before {
+  position: absolute;
+  top: 0; left: 0; bottom: 0;
+  width: 4px;
+  content: '';
+  background: linear-gradient(180deg, #16875e, #55b58a);
+}
+.treatment-card:hover {
+  border-color: #b9d9c8;
+  box-shadow: 0 9px 24px rgba(28, 75, 50, .08);
+  transform: translateY(-1px);
+}
+.treatment-card.assigned { background: #fbfefc; }
+.treatment-card-header { align-items: flex-start; margin-bottom: 17px; }
+.treatment-card-identity { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.treatment-symbol {
+  display: grid; width: 42px; height: 42px; flex: 0 0 42px;
+  place-items: center; border: 1px solid #d8eee2; border-radius: 12px;
+  background: #eff8f2; color: #16875e; font-size: 20px;
+}
+.recommendation-kicker {
+  display: block; margin-bottom: 7px; color: #789087;
+  font-size: 9px; font-weight: 850; letter-spacing: 1px;
+}
+.recommendation-body { padding: 0 0 2px; }
+.recommendation-overline {
+  color: #16875e; font-size: 9px; font-weight: 850; letter-spacing: 1px;
+}
+.treatment-title {
+  margin: 8px 0 7px; color: #20392c; font-size: 15px;
+  font-weight: 750; line-height: 1.55;
+}
+.treatment-description {
+  max-width: 850px; color: #687a70; font-size: 11px; line-height: 1.75;
+}
+.related-vulnerability {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 9px;
+  margin-top: 15px; padding: 11px 12px;
+  border: 1px solid #f1e5c8; border-radius: 10px; background: #fffcf5;
+}
+.vulnerability-caption {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: #9a762e; font-size: 9px; font-weight: 850; letter-spacing: .55px;
+}
+.vulnerability-chip {
+  padding: 5px 9px; border: 1px solid #f0dfb5; border-radius: 7px;
+  background: #fff7e5; color: #87621e; font-size: 10px; font-weight: 700;
+}
+.treatment-metrics { margin-top: 17px; padding: 13px 0; border-top: 1px solid #edf2ee; }
+.treatment-metrics div span, .assignment-person span, .deadline-info span {
+  font-size: 9px; letter-spacing: .2px;
+}
+.treatment-metrics div strong { color: #344c3e; font-size: 10px; }
+.treatment-footer { margin-top: 14px; padding-top: 13px; border-top: 1px solid #edf2ee; }
+.status-badge { padding: 6px 10px; font-size: 9px; }
 
 @media (max-width: 900px) {
   .recommendations-page {
