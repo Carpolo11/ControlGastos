@@ -68,33 +68,10 @@
           </span>
         </router-link>
 
-
-        <router-link to="/alertas" class="nav-item">
-          <span class="nav-icon">🔔</span>
-          <span v-if="!sidebarCollapsed" class="nav-text">
-            Alertas
-          </span>
-        </router-link>
-
         <router-link to="/controles" class="nav-item">
           <span class="nav-icon">◈</span>
           <span v-if="!sidebarCollapsed" class="nav-text">
             Controles de seguridad
-          </span>
-        </router-link>
-
-        <router-link to="/reportes" class="nav-item">
-          <span class="nav-icon">▥</span>
-          <span v-if="!sidebarCollapsed" class="nav-text">
-            Reportes
-          </span>
-        </router-link>
-
-        <!-- RF20: 3.7 Cambio A -->
-        <router-link to="/mis-datos" class="nav-item">
-          <span class="nav-icon">⛉</span>
-          <span v-if="!sidebarCollapsed" class="nav-text">
-            Mis datos y privacidad
           </span>
         </router-link>
 
