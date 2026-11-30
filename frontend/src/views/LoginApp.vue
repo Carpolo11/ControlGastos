@@ -412,7 +412,7 @@ input {
   border: none;
   border-radius: 8px;
   background: #176e65;
-  color: #16776d;
+  color: #ffffff;
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
