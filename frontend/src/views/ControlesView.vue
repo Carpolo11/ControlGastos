@@ -15,17 +15,36 @@
       </div>
 
       <div class="header-actions">
-        <button class="btn-secondary" @click="restablecerCatalogo">
+        <button
+          class="btn-secondary"
+          @click="restablecerCatalogo"
+          :disabled="cargando || guardando"
+        >
           ↺ Restablecer
         </button>
+
         <button class="btn-secondary" @click="exportarCSV">
           ↓ Exportar
         </button>
-        <button class="btn-primary" @click="abrirNuevo">
+
+        <button
+          class="btn-primary"
+          @click="abrirNuevo"
+          :disabled="cargando"
+        >
           ＋ Registrar control
         </button>
       </div>
     </header>
+
+    <!-- MENSAJE DE ERROR -->
+    <div v-if="errorCarga" class="error-message">
+      <strong>No fue posible cargar los controles.</strong>
+      <p>{{ errorCarga }}</p>
+      <button class="btn-secondary" @click="cargarControles">
+        Reintentar
+      </button>
+    </div>
 
     <!-- INDICADORES -->
     <section class="stats-grid">
@@ -172,15 +191,25 @@
 
         <select v-model="filtroEstado">
           <option value="">Todos los estados</option>
-          <option v-for="estado in estadosFiltro" :key="estado" :value="estado">
+          <option
+            v-for="estado in estadosFiltro"
+            :key="estado"
+            :value="estado"
+          >
             {{ estado === 'En implementación' ? 'En ejecución' : estado }}
           </option>
         </select>
 
       </div>
 
+      <!-- CARGANDO -->
+      <div v-if="cargando" class="loading-state">
+        <div class="loading-spinner"></div>
+        <p>Cargando controles de seguridad...</p>
+      </div>
+
       <!-- TABLA -->
-      <div class="table-container">
+      <div v-else class="table-container">
         <table>
           <thead>
             <tr>
@@ -235,11 +264,13 @@
                   :value="estados.includes(control.estado)
                     ? control.estado
                     : 'Pendiente'"
+                  :disabled="guardando"
                   @change="cambiarEstado(control, $event.target.value)"
                 >
                   <option value="Pendiente">Pendiente</option>
                   <option value="En implementación">En ejecución</option>
                   <option value="Implementado">Implementado</option>
+                  <option value="No aplica">No aplica</option>
                 </select>
               </td>
             </tr>
@@ -256,7 +287,7 @@
       </div>
 
       <div
-        v-if="controlesFiltrados.length > 0"
+        v-if="!cargando && controlesFiltrados.length > 0"
         class="table-footer"
       >
         <span>
@@ -362,6 +393,7 @@
                 <option value="Pendiente">Pendiente</option>
                 <option value="En implementación">En ejecución</option>
                 <option value="Implementado">Implementado</option>
+                <option value="No aplica">No aplica</option>
               </select>
             </div>
 
@@ -390,8 +422,12 @@
               Cancelar
             </button>
 
-            <button type="submit" class="btn-primary">
-              Registrar control
+            <button
+              type="submit"
+              class="btn-primary"
+              :disabled="guardando"
+            >
+              {{ guardando ? 'Guardando...' : 'Registrar control' }}
             </button>
           </div>
 
@@ -403,7 +439,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 
 // ======================================
 // CONSTANTES
@@ -411,20 +447,21 @@ import { computed, ref, watch } from 'vue'
 
 const NORMA_BASE = 'ISO/IEC 27001:2022 (Anexo A)'
 
+const API_BASE = 'http://localhost:4000/controles-seguridad'
+
 const normas = [
   NORMA_BASE,
   'ISO/IEC 27002:2022',
   'Política interna / otra'
 ]
 
-// Estados disponibles para nuevos registros y cambios.
 const estados = [
   'Implementado',
   'En implementación',
-  'Pendiente'
+  'Pendiente',
+  'No aplica'
 ]
 
-// Se conserva No aplica para mostrar los registros antiguos.
 const estadosFiltro = [
   'Implementado',
   'En implementación',
@@ -445,8 +482,6 @@ const categoriaPorGrupo = {
   '7': 'Físico',
   '8': 'Tecnológico'
 }
-
-const STORAGE_KEY = 'clara_controles_iso27001_v1'
 
 // ======================================
 // ANEXO A ISO/IEC 27001:2022
@@ -562,42 +597,7 @@ const ANEXO_A = [
 ]
 
 // ======================================
-// ESTADOS INICIALES DE EJEMPLO
-// ======================================
-
-const ESTADOS_INICIALES = {
-  '5.1': {
-    estado: 'Implementado',
-    fecha: '2026-01-15',
-    observaciones: 'Política de seguridad documentada.'
-  },
-  '5.15': { estado: 'En implementación' },
-  '5.16': { estado: 'Pendiente' },
-  '6.3': {
-    estado: 'Implementado',
-    fecha: '2026-02-10'
-  },
-  '6.8': { estado: 'En implementación' },
-  '7.1': {
-    estado: 'Implementado',
-    fecha: '2026-01-20'
-  },
-  '8.5': { estado: 'En implementación' },
-  '8.8': { estado: 'Pendiente' },
-  '8.13': {
-    estado: 'Implementado',
-    fecha: '2026-03-01',
-    observaciones: 'Copias de seguridad programadas.'
-  },
-  '8.15': { estado: 'En implementación' },
-  '8.24': {
-    estado: 'Implementado',
-    fecha: '2026-02-20'
-  }
-}
-
-// ======================================
-// CONSTRUIR CATÁLOGO
+// CONSTRUIR CATÁLOGO BASE
 // ======================================
 
 function construirCatalogoBase() {
@@ -611,60 +611,204 @@ function construirCatalogoBase() {
     estado: 'Pendiente',
     fecha: '',
     observaciones: '',
-    ...(ESTADOS_INICIALES[codigo] || {})
+    es_personalizado: false
   }))
 }
 
 // ======================================
-// PERSISTENCIA LOCAL
+// ESTADOS DE LA VISTA
 // ======================================
 
-function cargarGuardados() {
-  try {
-    const guardado = localStorage.getItem(STORAGE_KEY)
+const controles = ref([])
 
-    if (!guardado) return null
+const cargando = ref(false)
+const guardando = ref(false)
+const errorCarga = ref('')
 
-    const datos = JSON.parse(guardado)
+// ======================================
+// AUTENTICACIÓN
+// ======================================
 
-    return Array.isArray(datos) && datos.length ? datos : null
-  } catch {
-    return null
+function obtenerToken() {
+  return (
+    localStorage.getItem('token') ||
+    localStorage.getItem('accessToken') ||
+    localStorage.getItem('access_token') ||
+    localStorage.getItem('jwt') ||
+    localStorage.getItem('authToken')
+  )
+}
+
+function obtenerHeaders() {
+  const token = obtenerToken()
+
+  if (!token) {
+    throw new Error(
+      'No se encontró el token de autenticación. Inicia sesión nuevamente.'
+    )
+  }
+
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`
   }
 }
 
-const controles = ref(
-  cargarGuardados() || construirCatalogoBase()
-)
+// ======================================
+// CONSULTAR CONTROLES DEL USUARIO
+// ======================================
 
-watch(
-  controles,
-  valor => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(valor))
-    } catch (error) {
-      console.warn(
-        'No se pudo guardar el catálogo localmente:',
-        error
+async function cargarControles() {
+  cargando.value = true
+  errorCarga.value = ''
+
+  try {
+    const respuesta = await fetch(API_BASE, {
+      method: 'GET',
+      headers: obtenerHeaders()
+    })
+
+    const datos = await respuesta.json()
+
+    if (!respuesta.ok) {
+      throw new Error(
+        datos.error || 'No fue posible consultar los controles.'
       )
     }
-  },
-  { deep: true }
-)
+
+    const guardados = datos.controles || []
+
+    // Crear un mapa para encontrar rápidamente
+    // los controles que ya están guardados.
+    const mapaControles = new Map(
+      guardados.map(control => [
+        control.codigo,
+        control
+      ])
+    )
+
+    // Reconstruir los 93 controles originales.
+    // Si no existe un registro en PostgreSQL,
+    // el control conserva el estado Pendiente.
+    const catalogo = construirCatalogoBase().map(base => {
+      const guardado = mapaControles.get(base.codigo)
+
+      if (!guardado) {
+        return base
+      }
+
+      return {
+        ...base,
+        ...guardado,
+        id: base.id
+      }
+    })
+
+    // Recuperar los controles personalizados
+    // que pertenecen al usuario autenticado.
+    const personalizados = guardados
+      .filter(control => control.es_personalizado)
+      .map(control => ({
+        ...control,
+        id: `custom-${control.codigo}`
+      }))
+
+    controles.value = [
+      ...catalogo,
+      ...personalizados
+    ]
+
+  } catch (error) {
+    console.error('ERROR AL CARGAR CONTROLES:', error)
+    errorCarga.value = error.message
+
+  } finally {
+    cargando.value = false
+  }
+}
 
 // ======================================
-// RESTABLECER CATÁLOGO
+// GUARDAR CONTROL EN POSTGRESQL
 // ======================================
 
-function restablecerCatalogo() {
+async function guardarControlEnBD(control) {
+  const respuesta = await fetch(
+    `${API_BASE}/${encodeURIComponent(control.codigo)}`,
+    {
+      method: 'PUT',
+      headers: obtenerHeaders(),
+      body: JSON.stringify({
+        nombre: control.nombre,
+        descripcion: control.descripcion,
+        categoria: control.categoria,
+        norma: control.norma,
+        estado: control.estado,
+        fecha: control.fecha || null,
+        observaciones: control.observaciones || null
+      })
+    }
+  )
+
+  const datos = await respuesta.json()
+
+  if (!respuesta.ok) {
+    throw new Error(
+      datos.error || 'No fue posible guardar el control.'
+    )
+  }
+
+  return datos.control
+}
+
+// ======================================
+// RESTABLECER SEGUIMIENTO
+// ======================================
+
+async function restablecerCatalogo() {
   const confirmar = window.confirm(
-    'Se restablecerá el catálogo de 93 controles y se perderán los cambios que hayas hecho. ¿Continuar?'
+    'Se eliminará el seguimiento guardado de tus controles y los controles personalizados. Los 93 controles originales volverán a estado Pendiente. ¿Deseas continuar?'
   )
 
   if (!confirmar) return
 
-  controles.value = construirCatalogoBase()
+  try {
+    guardando.value = true
+
+    const respuesta = await fetch(API_BASE, {
+      method: 'DELETE',
+      headers: obtenerHeaders()
+    })
+
+    const datos = await respuesta.json()
+
+    if (!respuesta.ok) {
+      throw new Error(
+        datos.error || 'No fue posible restablecer los controles.'
+      )
+    }
+
+    controles.value = construirCatalogoBase()
+
+    alert(
+      'El seguimiento de tus controles fue restablecido correctamente.'
+    )
+
+  } catch (error) {
+    console.error('ERROR AL RESTABLECER:', error)
+    alert(error.message)
+
+  } finally {
+    guardando.value = false
+  }
 }
+
+// ======================================
+// CARGAR AL ENTRAR A LA VISTA
+// ======================================
+
+onMounted(() => {
+  cargarControles()
+})
 
 // ======================================
 // ESTADOS Y FILTROS
@@ -724,7 +868,17 @@ const controlesVisibles = computed(() =>
 // CAMBIAR ESTADO DEL CONTROL
 // ======================================
 
-function cambiarEstado(control, nuevoEstado) {
+function fechaLocal() {
+  const fecha = new Date()
+
+  const anio = fecha.getFullYear()
+  const mes = String(fecha.getMonth() + 1).padStart(2, '0')
+  const dia = String(fecha.getDate()).padStart(2, '0')
+
+  return `${anio}-${mes}-${dia}`
+}
+
+async function cambiarEstado(control, nuevoEstado) {
   if (!estados.includes(nuevoEstado)) return
 
   const index = controles.value.findIndex(
@@ -733,12 +887,43 @@ function cambiarEstado(control, nuevoEstado) {
 
   if (index === -1) return
 
-  controles.value[index] = {
-    ...controles.value[index],
+  const controlAnterior = {
+    ...controles.value[index]
+  }
+
+  const controlActualizado = {
+    ...controlAnterior,
     estado: nuevoEstado,
     fecha: nuevoEstado === 'Implementado'
-      ? new Date().toISOString().split('T')[0]
+      ? (controlAnterior.fecha || fechaLocal())
       : ''
+  }
+
+  // Actualizar visualmente.
+  controles.value[index] = controlActualizado
+
+  try {
+    guardando.value = true
+
+    const guardado = await guardarControlEnBD(
+      controlActualizado
+    )
+
+    controles.value[index] = {
+      ...controlActualizado,
+      ...guardado,
+      id: controlAnterior.id
+    }
+
+  } catch (error) {
+    // Recuperar los datos anteriores si falla el guardado.
+    controles.value[index] = controlAnterior
+
+    console.error('ERROR AL ACTUALIZAR CONTROL:', error)
+    alert(error.message)
+
+  } finally {
+    guardando.value = false
   }
 }
 
@@ -813,10 +998,15 @@ function cerrarFormulario() {
   formulario.value = formularioVacio()
 }
 
-function guardarControl() {
+// ======================================
+// REGISTRAR CONTROL PERSONALIZADO
+// ======================================
+
+async function guardarControl() {
+  const codigo = formulario.value.codigo.trim()
+
   const codigoDuplicado = controles.value.some(c =>
-    c.codigo.toLowerCase() ===
-    formulario.value.codigo.toLowerCase()
+    c.codigo.toLowerCase() === codigo.toLowerCase()
   )
 
   if (codigoDuplicado) {
@@ -824,12 +1014,48 @@ function guardarControl() {
     return
   }
 
-  controles.value.push({
-    ...formulario.value,
-    id: `custom-${Date.now()}`
-  })
+  try {
+    guardando.value = true
 
-  cerrarFormulario()
+    const respuesta = await fetch(API_BASE, {
+      method: 'POST',
+      headers: obtenerHeaders(),
+      body: JSON.stringify({
+        codigo,
+        nombre: formulario.value.nombre,
+        descripcion: formulario.value.descripcion,
+        categoria: formulario.value.categoria,
+        norma: formulario.value.norma,
+        estado: formulario.value.estado,
+        fecha: formulario.value.fecha || null,
+        observaciones: formulario.value.observaciones || null
+      })
+    })
+
+    const datos = await respuesta.json()
+
+    if (!respuesta.ok) {
+      throw new Error(
+        datos.error || 'No fue posible registrar el control.'
+      )
+    }
+
+    controles.value.push({
+      ...datos.control,
+      id: `custom-${datos.control.codigo}`
+    })
+
+    cerrarFormulario()
+
+    alert('Control registrado correctamente.')
+
+  } catch (error) {
+    console.error('ERROR AL REGISTRAR CONTROL:', error)
+    alert(error.message)
+
+  } finally {
+    guardando.value = false
+  }
 }
 
 // ======================================
@@ -960,6 +1186,11 @@ button {
   font-family: inherit;
 }
 
+button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
 .btn-primary,
 .btn-secondary {
   padding: 11px 16px;
@@ -976,7 +1207,7 @@ button {
   border: 1px solid #5968d9;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   background: #4655c4;
 }
 
@@ -986,8 +1217,47 @@ button {
   color: #445066;
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover:not(:disabled) {
   background: #f2f4fa;
+}
+
+/* MENSAJES */
+
+.error-message {
+  padding: 16px;
+  margin-bottom: 20px;
+  border: 1px solid #f2c7c7;
+  border-radius: 10px;
+  background: #fff5f5;
+  color: #a33d45;
+  font-size: 12px;
+}
+
+.error-message p {
+  margin: 6px 0 12px;
+}
+
+.loading-state {
+  padding: 45px 15px;
+  text-align: center;
+  color: #778195;
+  font-size: 12px;
+}
+
+.loading-spinner {
+  width: 30px;
+  height: 30px;
+  border: 3px solid #e5e8f2;
+  border-top-color: #5968d9;
+  border-radius: 50%;
+  margin: 0 auto 12px;
+  animation: girar .8s linear infinite;
+}
+
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* ESTADÍSTICAS */
@@ -1403,6 +1673,11 @@ tbody tr:hover {
 
 .estado-select:hover {
   border-color: #b6bff0;
+}
+
+.estado-select:disabled {
+  opacity: .6;
+  cursor: not-allowed;
 }
 
 .table-footer {

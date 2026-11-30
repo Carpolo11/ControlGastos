@@ -12,7 +12,7 @@ const transaccionRoutes = require('./routes/TransaccionRoutes');
 const ReporteRoutes = require ('./routes/ReporteRoutes')
 const ActivoRoutes = require('./routes/ActivoRoutes');
 const DashboardRoutes = require('./routes/DashBoardRoutes');
-
+const controlesSeguridadRoutes = require('./routes/controlesSeguridadRoutes');
 
 
 const app = express();
@@ -31,5 +31,6 @@ app.use('/reportes', ReporteRoutes);
 app.use('/transaccion', transaccionRoutes);
 app.use('/activos',ActivoRoutes);
 app.use('/dashboard', DashboardRoutes);
+app.use('/controles-seguridad', controlesSeguridadRoutes);
 
 module.exports = app;
