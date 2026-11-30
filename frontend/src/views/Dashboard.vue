@@ -88,7 +88,6 @@
         </div>
 
         <div class="risk-content">
-
           <div class="donut-container">
             <div
               class="donut"
@@ -126,7 +125,6 @@
               <strong>{{ distribucion.bajo }}</strong>
             </div>
           </div>
-
         </div>
 
         <div v-if="totalRiesgos === 0" class="empty-message">
@@ -253,6 +251,7 @@
         </div>
       </article>
 
+      <!-- TRATAMIENTOS PENDIENTES -->
       <article class="panel">
         <div class="panel-heading">
           <div>
@@ -324,44 +323,23 @@ const API = 'http://localhost:4000/activos';
 const activos = ref([]);
 const evaluaciones = ref([]);
 const tratamientos = ref([]);
-
 const cargando = ref(false);
 
 // ============================================
-// TOKEN
+// TOKEN Y CONSULTAS
 // ============================================
 
 function obtenerToken() {
   return (
     localStorage.getItem('token') ||
     localStorage.getItem('accessToken') ||
-    localStorage.getItem('jwt')
+    localStorage.getItem('access_token') ||
+    localStorage.getItem('jwt') ||
+    localStorage.getItem('authToken')
   );
 }
 
-// ============================================
-// EXTRAER LISTAS DE LAS RESPUESTAS
-// ============================================
-
-function extraerLista(data, propiedades = []) {
-  if (Array.isArray(data)) return data;
-
-  if (!data || typeof data !== 'object') return [];
-
-  for (const propiedad of propiedades) {
-    if (Array.isArray(data[propiedad])) {
-      return data[propiedad];
-    }
-  }
-
-  return [];
-}
-
-// ============================================
-// CONSULTAR API
-// ============================================
-
-async function obtenerDatos(ruta, propiedades = []) {
+async function obtenerDatos(ruta) {
   const token = obtenerToken();
 
   if (!token) {
@@ -376,55 +354,55 @@ async function obtenerDatos(ruta, propiedades = []) {
     }
   });
 
+  const texto = await respuesta.text();
+
   if (!respuesta.ok) {
-    const detalle = await respuesta.text();
-    throw new Error(`Error ${respuesta.status}: ${detalle}`);
+    throw new Error(`Error ${respuesta.status} en ${ruta}: ${texto}`);
   }
 
-  const data = await respuesta.json();
-
-  console.log(`Respuesta de ${ruta}:`, data);
-
-  return extraerLista(data, propiedades);
+  try {
+    return texto ? JSON.parse(texto) : [];
+  } catch {
+    throw new Error(`La respuesta de ${ruta} no contiene JSON válido.`);
+  }
 }
 
 // ============================================
-// CARGAR INFORMACIÓN DEL DASHBOARD
+// EXTRAER ARRAYS DE LAS RESPUESTAS
 // ============================================
 
-async function cargarDashboard() {
-  cargando.value = true;
+function extraerLista(data, propiedades = []) {
+  if (Array.isArray(data)) return data;
 
-  try {
-    const resultados = await Promise.allSettled([
-      obtenerDatos('/', ['activos']),
-      obtenerDatos('/evaluaciones-riesgos', ['evaluaciones']),
-      obtenerDatos('/tratamientos', ['tratamientos'])
-    ]);
+  if (!data || typeof data !== 'object') return [];
 
-    if (resultados[0].status === 'fulfilled') {
-      activos.value = resultados[0].value;
-    } else {
-      console.error('Error cargando activos:', resultados[0].reason);
+  for (const propiedad of propiedades) {
+    if (Array.isArray(data[propiedad])) {
+      return data[propiedad];
     }
-
-    if (resultados[1].status === 'fulfilled') {
-      evaluaciones.value = resultados[1].value;
-    } else {
-      console.error('Error cargando evaluaciones:', resultados[1].reason);
-    }
-
-    if (resultados[2].status === 'fulfilled') {
-      tratamientos.value = resultados[2].value;
-    } else {
-      console.error('Error cargando tratamientos:', resultados[2].reason);
-    }
-
-  } catch (error) {
-    console.error('Error general del dashboard:', error);
-  } finally {
-    cargando.value = false;
   }
+
+  const envoltorios = [
+    'data',
+    'datos',
+    'resultado',
+    'resultados',
+    'respuesta',
+    'contenido'
+  ];
+
+  for (const propiedad of envoltorios) {
+    if (data[propiedad] && typeof data[propiedad] === 'object') {
+      const resultado = extraerLista(
+        data[propiedad],
+        propiedades
+      );
+
+      if (resultado.length) return resultado;
+    }
+  }
+
+  return [];
 }
 
 // ============================================
@@ -439,6 +417,551 @@ function normalizarTexto(valor) {
     .toLowerCase();
 }
 
+function obtenerValor(objeto, campos, defecto = '') {
+  if (!objeto || typeof objeto !== 'object') return defecto;
+
+  for (const campo of campos) {
+    const valor = objeto[campo];
+
+    if (valor !== undefined && valor !== null && valor !== '') {
+      return valor;
+    }
+  }
+
+  return defecto;
+}
+
+// ============================================
+// BUSCAR ARRAYS DENTRO DE OBJETOS
+// ============================================
+
+function buscarArray(objeto, nombres, profundidad = 0) {
+  if (!objeto || typeof objeto !== 'object' || profundidad > 6) {
+    return [];
+  }
+
+  if (Array.isArray(objeto)) return [];
+
+  for (const nombre of nombres) {
+    if (Array.isArray(objeto[nombre])) {
+      return objeto[nombre];
+    }
+  }
+
+  for (const valor of Object.values(objeto)) {
+    if (valor && typeof valor === 'object' && !Array.isArray(valor)) {
+      const encontrado = buscarArray(
+        valor,
+        nombres,
+        profundidad + 1
+      );
+
+      if (encontrado.length) return encontrado;
+    }
+  }
+
+  return [];
+}
+
+// ============================================
+// OBTENER CONTENIDO DE LA EVALUACIÓN IA
+// ============================================
+
+function obtenerContenidoIA(evaluacion) {
+  return obtenerValor(evaluacion, [
+    'analisis',
+    'resultado_ia',
+    'resultado',
+    'evaluacion',
+    'respuesta_ia',
+    'contenido',
+    'resultados_ia',
+    'datos_ia'
+  ], evaluacion);
+}
+
+// ============================================
+// EXTRAER ESCENARIOS DE RIESGO
+// ============================================
+
+function obtenerEscenarios(evaluacion) {
+  const contenido = obtenerContenidoIA(evaluacion);
+
+  const nombres = [
+    'escenarios_de_riesgo',
+    'escenarios_riesgo',
+    'riesgos_identificados',
+    'riesgos',
+    'escenarios',
+    'risk_scenarios'
+  ];
+
+  let escenarios = buscarArray(contenido, nombres);
+
+  if (!escenarios.length) {
+    escenarios = buscarArray(evaluacion, nombres);
+  }
+
+  if (
+    !escenarios.length &&
+    contenido &&
+    typeof contenido === 'object' &&
+    !Array.isArray(contenido)
+  ) {
+    const tieneDatosRiesgo = [
+      'nombre',
+      'riesgo',
+      'escenario',
+      'descripcion',
+      'amenaza',
+      'vulnerabilidad'
+    ].some(campo => contenido[campo] !== undefined);
+
+    if (tieneDatosRiesgo) {
+      escenarios = [contenido];
+    }
+  }
+
+  return escenarios;
+}
+
+// ============================================
+// EXTRAER RECOMENDACIONES DE LA EVALUACIÓN
+// ============================================
+
+function obtenerRecomendaciones(evaluacion) {
+  const contenido = obtenerContenidoIA(evaluacion);
+
+  const nombres = [
+    'recomendaciones_de_tratamiento',
+    'recomendaciones_tratamiento',
+    'recomendaciones',
+    'tratamientos_recomendados',
+    'acciones_recomendadas',
+    'plan_tratamiento'
+  ];
+
+  for (const nombre of nombres) {
+    if (Array.isArray(contenido?.[nombre])) {
+      return contenido[nombre];
+    }
+  }
+
+  return buscarArray(contenido, nombres);
+}
+
+// ============================================
+// RELACIONAR RECOMENDACIÓN CON SU ESCENARIO
+// ============================================
+
+function relacionarRiesgo(recomendacion, escenarios) {
+  const vulnerabilidadRecomendacion = normalizarTexto(
+    recomendacion.vulnerabilidad
+  );
+
+  if (!vulnerabilidadRecomendacion) return null;
+
+  return escenarios.find(riesgo => {
+    const vulnerabilidadRiesgo = normalizarTexto(
+      riesgo.vulnerabilidad
+    );
+
+    return vulnerabilidadRiesgo === vulnerabilidadRecomendacion;
+  }) || null;
+}
+
+// ============================================
+// NORMALIZAR ESTADOS
+// ============================================
+
+function normalizarEstado(tratamiento) {
+  const valor = typeof tratamiento === 'string'
+    ? tratamiento
+    : obtenerValor(tratamiento, [
+        'estado',
+        'estado_tratamiento',
+        'estado_tarea'
+      ], 'Pendiente');
+
+  const estado = normalizarTexto(valor);
+
+  if (estado === 'pendiente') return 'Pendiente';
+
+  if (estado === 'asignado') return 'Asignado';
+
+  if (
+    estado === 'en ejecucion' ||
+    estado === 'en progreso' ||
+    estado === 'en curso'
+  ) {
+    return 'En ejecución';
+  }
+
+  if (
+    estado === 'completado' ||
+    estado === 'finalizado'
+  ) {
+    return 'Completado';
+  }
+
+  // No modificar estados desconocidos de los registros guardados.
+  return valor || 'Pendiente';
+}
+
+// ============================================
+// NORMALIZAR RECOMENDACIONES GENERADAS POR IA
+// ============================================
+
+function normalizarRecomendacionesIA(evaluacion, escenarios) {
+  const evaluacionId = obtenerValor(evaluacion, [
+    'id',
+    'evaluacion_riesgo_id',
+    'evaluacion_id'
+  ]);
+
+  const recomendaciones = obtenerRecomendaciones(evaluacion);
+  const resultado = [];
+
+  recomendaciones.forEach((recomendacion, indice) => {
+    if (!recomendacion || typeof recomendacion !== 'object') {
+      return;
+    }
+
+    const solucion = obtenerValor(recomendacion, [
+      'solucion',
+      'titulo',
+      'nombre',
+      'accion',
+      'recomendacion',
+      'tratamiento'
+    ], 'Tratamiento recomendado por CLARA IA');
+
+    const vulnerabilidad = obtenerValor(recomendacion, [
+      'vulnerabilidad'
+    ]);
+
+    const riesgo = relacionarRiesgo(
+      recomendacion,
+      escenarios
+    );
+
+    const riesgoNombre = riesgo
+      ? obtenerValor(riesgo, [
+          'nombre_escenario',
+          'riesgo_nombre',
+          'nombre',
+          'titulo'
+        ], 'Riesgo sin nombre')
+      : 'Recomendación general';
+
+    const riesgoClave = riesgo
+      ? obtenerValor(riesgo, [
+          'riesgo_clave',
+          'codigo',
+          'codigo_riesgo',
+          'clave'
+        ], `RIESGO-${evaluacionId}-${escenarios.indexOf(riesgo) + 1}`)
+      : `RIESGO-${evaluacionId}-GENERAL`;
+
+    // Clave determinista para identificar la recomendación.
+    const tratamientoClave = obtenerValor(recomendacion, [
+      'tratamiento_clave',
+      'clave',
+      'codigo',
+      'codigo_tratamiento'
+    ], `TRAT-${evaluacionId}-${indice + 1}`);
+
+    resultado.push({
+      id: null,
+
+      evaluacion_riesgo_id: evaluacionId,
+      evaluacionRiesgoId: evaluacionId,
+
+      riesgo_clave: riesgoClave,
+      riesgoClave,
+
+      riesgo_nombre: riesgoNombre,
+      riesgoNombre,
+
+      tratamiento_clave: tratamientoClave,
+      tratamientoClave,
+
+      titulo: solucion,
+      descripcion: solucion,
+
+      vulnerabilidad,
+
+      responsable: obtenerValor(recomendacion, [
+        'responsable'
+      ], 'Sin asignar'),
+
+      cargo: obtenerValor(recomendacion, [
+        'cargo'
+      ]),
+
+      prioridad: riesgo
+        ? obtenerValor(riesgo, [
+            'nivel_riesgo',
+            'prioridad'
+          ], 'Media')
+        : 'Media',
+
+      estado: 'Pendiente',
+      origen: 'IA'
+    });
+  });
+
+  return resultado;
+}
+
+// ============================================
+// NORMALIZAR TRATAMIENTOS GUARDADOS EN BD
+// ============================================
+
+function normalizarTratamientoGuardado(registro) {
+  return {
+    ...registro,
+
+    id: registro.id,
+
+    evaluacion_riesgo_id:
+      registro.evaluacion_riesgo_id ??
+      registro.evaluacionRiesgoId,
+
+    evaluacionRiesgoId:
+      registro.evaluacion_riesgo_id ??
+      registro.evaluacionRiesgoId,
+
+    riesgo_clave:
+      registro.riesgo_clave ??
+      registro.riesgoClave,
+
+    riesgoClave:
+      registro.riesgo_clave ??
+      registro.riesgoClave,
+
+    riesgo_nombre:
+      registro.riesgo_nombre ??
+      registro.riesgoNombre ??
+      'Riesgo no especificado',
+
+    tratamiento_clave:
+      registro.tratamiento_clave ??
+      registro.tratamientoClave,
+
+    tratamientoClave:
+      registro.tratamiento_clave ??
+      registro.tratamientoClave,
+
+    titulo:
+      registro.titulo ??
+      registro.nombre ??
+      'Tratamiento sin título',
+
+    descripcion: registro.descripcion ?? '',
+
+    responsable:
+      registro.responsable ??
+      'Sin asignar',
+
+    prioridad:
+      registro.prioridad ??
+      'Media',
+
+    estado: normalizarEstado(registro),
+
+    origen: registro.origen ?? 'Manual'
+  };
+}
+
+// ============================================
+// COMPARAR TRATAMIENTOS
+// ============================================
+
+function mismoTratamiento(ia, guardado) {
+  const mismaEvaluacion =
+    ia.evaluacionRiesgoId != null &&
+    guardado.evaluacionRiesgoId != null &&
+    String(ia.evaluacionRiesgoId) ===
+    String(guardado.evaluacionRiesgoId);
+
+  if (!mismaEvaluacion) return false;
+
+  const claveIA = normalizarTexto(ia.tratamientoClave);
+  const claveGuardada = normalizarTexto(guardado.tratamientoClave);
+
+  // Primero se comparan las claves, cuando existen en ambos registros.
+  if (claveIA && claveGuardada && claveIA === claveGuardada) {
+    return true;
+  }
+
+  // Como alternativa, se comparan vulnerabilidad y solución.
+  const mismaVulnerabilidad =
+    normalizarTexto(ia.vulnerabilidad) !== '' &&
+    normalizarTexto(ia.vulnerabilidad) ===
+    normalizarTexto(guardado.vulnerabilidad);
+
+  const mismoTitulo =
+    normalizarTexto(ia.titulo) !== '' &&
+    normalizarTexto(ia.titulo) ===
+    normalizarTexto(guardado.titulo);
+
+  return mismaVulnerabilidad && mismoTitulo;
+}
+
+// ============================================
+// FUSIONAR RECOMENDACIONES IA CON BD
+// ============================================
+
+function fusionarTratamientos(recomendacionesIA, registrosGuardados) {
+  const guardados = registrosGuardados.map(
+    normalizarTratamientoGuardado
+  );
+
+  const utilizados = new Set();
+
+  const fusionados = recomendacionesIA.map(recomendacion => {
+    const indiceEncontrado = guardados.findIndex((registro, indice) => {
+      return (
+        !utilizados.has(indice) &&
+        mismoTratamiento(recomendacion, registro)
+      );
+    });
+
+    if (indiceEncontrado === -1) {
+      return recomendacion;
+    }
+
+    utilizados.add(indiceEncontrado);
+
+    const encontrado = guardados[indiceEncontrado];
+
+    // Los datos persistidos prevalecen sobre la recomendación de IA.
+    return {
+      ...recomendacion,
+      ...encontrado,
+      estado: normalizarEstado(encontrado)
+    };
+  });
+
+  // Conservar también los tratamientos manuales o adicionales.
+  const tratamientosAdicionales = guardados.filter(
+    (registro, indice) => !utilizados.has(indice)
+  );
+
+  return [...fusionados, ...tratamientosAdicionales];
+}
+
+// ============================================
+// CARGAR INFORMACIÓN DEL DASHBOARD
+// ============================================
+
+async function cargarDashboard() {
+  cargando.value = true;
+
+  try {
+    const resultados = await Promise.allSettled([
+      obtenerDatos('/'),
+      obtenerDatos('/evaluaciones-riesgos'),
+      obtenerDatos('/tratamientos')
+    ]);
+
+    // ACTIVOS
+    if (resultados[0].status === 'fulfilled') {
+      activos.value = extraerLista(resultados[0].value, [
+        'activos'
+      ]);
+
+      console.log('Activos cargados:', activos.value);
+    } else {
+      console.error(
+        'Error cargando activos:',
+        resultados[0].reason
+      );
+    }
+
+    // EVALUACIONES
+    if (resultados[1].status === 'fulfilled') {
+      evaluaciones.value = extraerLista(resultados[1].value, [
+        'evaluaciones',
+        'resultados',
+        'evaluaciones_riesgos'
+      ]);
+
+      console.log('Evaluaciones cargadas:', evaluaciones.value);
+    } else {
+      console.error(
+        'Error cargando evaluaciones:',
+        resultados[1].reason
+      );
+
+      evaluaciones.value = [];
+    }
+
+    // TRATAMIENTOS GUARDADOS
+    let tratamientosGuardados = [];
+
+    if (resultados[2].status === 'fulfilled') {
+      tratamientosGuardados = extraerLista(resultados[2].value, [
+        'tratamientos',
+        'datosTratamientos',
+        'datos_tratamientos',
+        'registros'
+      ]);
+
+      console.log(
+        'Tratamientos guardados:',
+        tratamientosGuardados
+      );
+    } else {
+      console.error(
+        'Error cargando tratamientos:',
+        resultados[2].reason
+      );
+    }
+
+    // EXTRAER RECOMENDACIONES DE CLARA IA
+    const recomendacionesIA = [];
+
+    evaluaciones.value.forEach(evaluacion => {
+      const escenarios = obtenerEscenarios(evaluacion);
+
+      const recomendaciones = normalizarRecomendacionesIA(
+        evaluacion,
+        escenarios
+      );
+
+      recomendacionesIA.push(...recomendaciones);
+    });
+
+    console.log(
+      'Recomendaciones extraídas de IA:',
+      recomendacionesIA
+    );
+
+    // FUSIONAR IA + POSTGRESQL
+    tratamientos.value = fusionarTratamientos(
+      recomendacionesIA,
+      tratamientosGuardados
+    );
+
+    console.log(
+      'Tratamientos finales del Dashboard:',
+      tratamientos.value
+    );
+
+    console.log('Pendientes:', tratamientosPendientes.value);
+    console.log('Asignados:', tratamientosAsignados.value);
+    console.log('En ejecución:', tratamientosEnEjecucion.value);
+    console.log('Completados:', tratamientosCompletados.value);
+
+  } catch (error) {
+    console.error('Error general del Dashboard:', error);
+  } finally {
+    cargando.value = false;
+  }
+}
+
 // ============================================
 // RECONOCER NIVEL DE RIESGO
 // ============================================
@@ -446,17 +969,11 @@ function normalizarTexto(valor) {
 function normalizarNivel(valor) {
   const nivel = normalizarTexto(valor);
 
-  if (
-    nivel.includes('critico') ||
-    nivel.includes('critical')
-  ) {
+  if (nivel.includes('critico') || nivel.includes('critical')) {
     return 'critico';
   }
 
-  if (
-    nivel === 'alto' ||
-    nivel.includes('high')
-  ) {
+  if (nivel === 'alto' || nivel.includes('high')) {
     return 'alto';
   }
 
@@ -468,10 +985,7 @@ function normalizarNivel(valor) {
     return 'medio';
   }
 
-  if (
-    nivel === 'bajo' ||
-    nivel.includes('low')
-  ) {
+  if (nivel === 'bajo' || nivel.includes('low')) {
     return 'bajo';
   }
 
@@ -517,7 +1031,7 @@ function buscarNiveles(objeto, resultados = [], visitados = new WeakSet()) {
     }
   }
 
-  for (const [clave, valor] of Object.entries(objeto)) {
+  for (const valor of Object.values(objeto)) {
     if (valor && typeof valor === 'object') {
       buscarNiveles(valor, resultados, visitados);
     }
@@ -534,8 +1048,21 @@ const nivelesEncontrados = computed(() => {
   const niveles = [];
 
   evaluaciones.value.forEach(evaluacion => {
-    const encontrados = buscarNiveles(evaluacion);
-    niveles.push(...encontrados);
+    const escenarios = obtenerEscenarios(evaluacion);
+
+    escenarios.forEach(riesgo => {
+      const nivel = normalizarNivel(
+        obtenerValor(riesgo, [
+          'nivel_riesgo',
+          'nivel',
+          'clasificacion_riesgo'
+        ])
+      );
+
+      if (nivel) {
+        niveles.push(nivel);
+      }
+    });
   });
 
   return niveles;
@@ -549,15 +1076,16 @@ const distribucion = computed(() => ({
 }));
 
 const totalRiesgos = computed(() =>
-  Object.values(distribucion.value).reduce((total, cantidad) => total + cantidad, 0)
+  Object.values(distribucion.value).reduce(
+    (total, cantidad) => total + cantidad,
+    0
+  )
 );
 
 const graficaRiesgos = computed(() => {
   const total = totalRiesgos.value;
 
-  if (!total) {
-    return '#e9eeeb';
-  }
+  if (!total) return '#e9eeeb';
 
   const valores = [
     { valor: distribucion.value.critico, color: '#dc4545' },
@@ -571,7 +1099,6 @@ const graficaRiesgos = computed(() => {
   const segmentos = valores.map(item => {
     const porcentaje = (item.valor / total) * 100;
     const fin = inicio + porcentaje;
-
     const segmento = `${item.color} ${inicio}% ${fin}%`;
 
     inicio = fin;
@@ -583,64 +1110,30 @@ const graficaRiesgos = computed(() => {
 });
 
 // ============================================
-// NORMALIZAR ESTADO DE TRATAMIENTOS
-// ============================================
-
-function normalizarEstado(tratamiento) {
-  const estado = normalizarTexto(
-    tratamiento.estado ??
-    tratamiento.estado_tratamiento ??
-    tratamiento.estado_tarea ??
-    ''
-  );
-
-  if (estado === 'pendiente') return 'pendiente';
-
-  if (estado === 'asignado') return 'asignado';
-
-  if (
-    estado === 'en ejecucion' ||
-    estado === 'en progreso' ||
-    estado === 'en curso'
-  ) {
-    return 'en_ejecucion';
-  }
-
-  if (
-    estado === 'completado' ||
-    estado === 'finalizado'
-  ) {
-    return 'completado';
-  }
-
-  return 'desconocido';
-}
-
-// ============================================
-// FILTRAR TRATAMIENTOS POR ESTADO
+// TRATAMIENTOS POR ESTADO
 // ============================================
 
 const tratamientosPendientes = computed(() =>
-  tratamientos.value.filter(t =>
-    normalizarEstado(t) === 'pendiente'
+  tratamientos.value.filter(
+    t => normalizarTexto(normalizarEstado(t)) === 'pendiente'
   )
 );
 
 const tratamientosAsignados = computed(() =>
-  tratamientos.value.filter(t =>
-    normalizarEstado(t) === 'asignado'
+  tratamientos.value.filter(
+    t => normalizarTexto(normalizarEstado(t)) === 'asignado'
   )
 );
 
 const tratamientosEnEjecucion = computed(() =>
-  tratamientos.value.filter(t =>
-    normalizarEstado(t) === 'en_ejecucion'
+  tratamientos.value.filter(
+    t => normalizarTexto(normalizarEstado(t)) === 'en ejecucion'
   )
 );
 
 const tratamientosCompletados = computed(() =>
-  tratamientos.value.filter(t =>
-    normalizarEstado(t) === 'completado'
+  tratamientos.value.filter(
+    t => normalizarTexto(normalizarEstado(t)) === 'completado'
   )
 );
 
@@ -675,7 +1168,8 @@ function porcentaje(cantidad) {
 // ============================================
 
 function claseEstado(tratamiento) {
-  return normalizarEstado(tratamiento);
+  return normalizarTexto(normalizarEstado(tratamiento))
+    .replace(/\s+/g, '_');
 }
 
 // ============================================
@@ -685,8 +1179,13 @@ function claseEstado(tratamiento) {
 const activosRecientes = computed(() => {
   return [...activos.value]
     .sort((a, b) => {
-      const fechaA = new Date(a.created_at || a.fecha_registro || 0);
-      const fechaB = new Date(b.created_at || b.fecha_registro || 0);
+      const fechaA = new Date(
+        a.created_at || a.fecha_registro || 0
+      );
+
+      const fechaB = new Date(
+        b.created_at || b.fecha_registro || 0
+      );
 
       return fechaB - fechaA;
     })
